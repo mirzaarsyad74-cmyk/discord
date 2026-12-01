@@ -4,6 +4,7 @@ import time
 import json
 import hashlib
 import logging
+import threading
 import urllib.parse
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional, Tuple
@@ -32,6 +33,7 @@ class ForumMonitor:
         self._last_cloud_sync: float = 0.0
         self.is_dirty: bool = False
         self._neon_exceeded_quota: bool = False
+        self._state_lock = threading.RLock()
         self.state: Dict[str, Any] = self._load_state()
 
     def _get_mongodb_uri(self) -> str:
@@ -207,38 +209,38 @@ class ForumMonitor:
     def save_state(self, force: bool = False):
         """
         Saves state to local state.json and syncs to Cloud Database (MongoDB Atlas / Supabase / Neon).
-        Implements smart dirty-tracking and debouncing: only writes to cloud if force=True, or is_dirty,
-        or at least 5 minutes have elapsed, eliminating unnecessary database load.
+        Implements smart dirty-tracking, debouncing, and thread-safety via _state_lock.
         """
-        # 1. Save local file cache
-        os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
-        try:
-            with open(self.state_file, "w", encoding="utf-8") as f:
-                json.dump(self.state, f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            logger.error(f"Error writing state file: {e}")
-
-        # 2. Check if cloud sync is needed
-        now = time.time()
-        if not force and not self.is_dirty and (now - self._last_cloud_sync < 300):
-            return
-
-        synced = False
-
-        # 2a. Primary: MongoDB Atlas
-        mongo_col = self._get_mongo_collection("bot_state")
-        if mongo_col is not None:
+        with self._state_lock:
+            # 1. Save local file cache
+            os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
             try:
-                mongo_col.update_one(
-                    {"key": "main_state"},
-                    {"$set": {"key": "main_state", "value": self.state, "updated_at": datetime.now(timezone.utc)}},
-                    upsert=True
-                )
-                self._last_cloud_sync = now
-                self.is_dirty = False
-                synced = True
+                with open(self.state_file, "w", encoding="utf-8") as f:
+                    json.dump(self.state, f, indent=2, ensure_ascii=False)
             except Exception as e:
-                logger.warning(f"Failed to sync state to MongoDB Atlas: {e}")
+                logger.error(f"Error writing state file: {e}")
+
+            # 2. Check if cloud sync is needed
+            now = time.time()
+            if not force and not self.is_dirty and (now - self._last_cloud_sync < 300):
+                return
+
+            synced = False
+
+            # 2a. Primary: MongoDB Atlas
+            mongo_col = self._get_mongo_collection("bot_state")
+            if mongo_col is not None:
+                try:
+                    mongo_col.update_one(
+                        {"key": "main_state"},
+                        {"$set": {"key": "main_state", "value": self.state, "updated_at": datetime.now(timezone.utc)}},
+                        upsert=True
+                    )
+                    self._last_cloud_sync = now
+                    self.is_dirty = False
+                    synced = True
+                except Exception as e:
+                    logger.warning(f"Failed to sync state to MongoDB Atlas: {e}")
 
         # 2b. Secondary: Supabase Cloud Database
         if not synced:

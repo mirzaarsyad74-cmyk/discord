@@ -98,16 +98,31 @@ class CsRinScraper:
         return sec_res
 
     def fetch_html(self, url: str) -> str:
-        """Fetches page HTML with automatic security challenge bypass."""
-        res = self.session.get(url, timeout=15)
-        if res.status_code == 401 and "securitytoken=" in res.text:
-            res = self._bypass_security(res, url)
-        
-        if res.status_code != 200:
-            logger.error(f"Failed to fetch {url}: HTTP {res.status_code}")
-            return ""
+        """Fetches page HTML with automatic security challenge and auto-proxy bypass."""
+        try:
+            res = self.session.get(url, timeout=15)
+            if res.status_code == 401 and "securitytoken=" in res.text:
+                res = self._bypass_security(res, url)
+            if res.status_code == 200:
+                return res.text
+            logger.warning(f"Direct fetch {url} returned HTTP {res.status_code}; trying auto-proxy...")
+        except Exception as e:
+            logger.warning(f"Direct fetch {url} failed ({e}); trying auto-proxy...")
 
-        return res.text
+        try:
+            from proxy_manager import fetch_text
+            fallback = fetch_text(
+                url,
+                headers=dict(self.session.headers),
+                timeout=12,
+                allow_proxy=True,
+                silent_fail=True,
+            )
+            if fallback:
+                return fallback
+        except Exception:
+            pass
+        return ""
 
     @staticmethod
     def extract_topic_id(url_or_id: str) -> str:

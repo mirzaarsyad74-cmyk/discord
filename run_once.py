@@ -403,6 +403,24 @@ def main():
             )
             logger.info("Posted Daily Steam Release Radar!")
 
+    # 16. SUO Top 10 Downloads Radars (Hourly, Daily 12am, Weekly Mon 12am, Monthly Month-End 12am)
+    if config.get("watch_steam_top10_suo", True):
+        logger.info("Checking SUO Top 10 Radars...")
+        from steam_top10_radar import create_steam_top10_radar_embed
+        due_radars = monitor.check_all_due_steam_top10_radars()
+        for top10_data in due_radars:
+            cadence_name = top10_data.get("cadence_name", "Hourly Radar")
+            embed = create_steam_top10_radar_embed(top10_data)
+            embed.set_image(url="attachment://steam_top10_radar.png")
+            safe_webhook_send(
+                webhook,
+                embed,
+                username=f"Steam Top 10 ({cadence_name})",
+                file_path=top10_data["poster_path"],
+                file_name="steam_top10_radar.png"
+            )
+            logger.info(f"Posted SUO Top 10 ({cadence_name})!")
+
     logger.info("Single-run execution finished successfully!")
 
 

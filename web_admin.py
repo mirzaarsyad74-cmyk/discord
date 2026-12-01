@@ -958,8 +958,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <input type="text" id="mongodb_uri" placeholder="mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority">
       </div>
       <div class="field-group" style="grid-column: span 2;">
-        <label for="reddit_proxy">🛡️ Reddit Proxy Relay (Optional, e.g. http://ip:port)</label>
-        <input type="text" id="reddit_proxy" placeholder="Leave empty for Auto-Proxy rotation">
+        <label for="reddit_proxy">🛡️ Global Auto-Proxy Custom Relay (Optional, e.g. http://ip:port)</label>
+        <input type="text" id="reddit_proxy" placeholder="Leave empty for automatic rotating ProxyScrape + GeoNode failover across all monitors">
+      </div>
+      <div class="card" style="grid-column: span 2;">
+        <div class="card-info">
+          <div class="card-title">🔄 Automatic Proxy Rotation</div>
+          <div class="card-desc">Automatically bypasses datacenter IP blocks across SUO, Reddit, SteamRIP, FitGirl, DODI, FLiNG, WeMod, and CS.RIN.RU.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="auto_proxy_enabled">
+          <span class="slider"></span>
+        </label>
       </div>
       <div class="field-group">
         <label for="admin_password">Update Admin Password</label>
@@ -980,6 +990,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <button class="btn-action" onclick="triggerAction('top10_radar_monthly')">👑 Monthly Top 10 (Month-End)</button>
       <button class="btn-action" onclick="triggerAction('check_launches')">🚀 Check Steam Launches</button>
       <button class="btn-action" onclick="triggerAction('check_deals')">💸 Check Steam Deals</button>
+      <button class="btn-action" onclick="triggerAction('test_proxy')">🛡️ Refresh & Test Auto-Proxy</button>
       <button class="btn-action" onclick="refreshLogs()">🔄 Refresh Live Logs</button>
     </div>
 
@@ -1037,6 +1048,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           const el = document.getElementById(key);
           if (el) el.checked = !!currentConfig[key];
         });
+        const autoProxyEl = document.getElementById('auto_proxy_enabled');
+        if (autoProxyEl) {
+          autoProxyEl.checked = currentConfig.auto_proxy_enabled !== false;
+        }
 
         if (document.getElementById('check_interval_seconds')) {
           document.getElementById('check_interval_seconds').value = currentConfig.check_interval_seconds || 60;
@@ -1081,6 +1096,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const proxyEl = document.getElementById('reddit_proxy');
       if (proxyEl) {
         payload.reddit_proxy = proxyEl.value.trim();
+        payload.custom_proxy = proxyEl.value.trim();
+      }
+      const autoProxyEl = document.getElementById('auto_proxy_enabled');
+      if (autoProxyEl) {
+        payload.auto_proxy_enabled = autoProxyEl.checked;
       }
 
       const newPw = document.getElementById('admin_password').value.trim();

@@ -15,6 +15,8 @@ try:
 except ImportError:
     cffi_requests = None
 
+import proxy_manager
+
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 logger = logging.getLogger("external_monitors")
 
@@ -111,115 +113,29 @@ STANDARD_HEADERS = {
 }
 
 
-_last_working_reddit_proxy: Optional[str] = None
-_cached_reddit_proxies: List[str] = []
-_reddit_proxies_fetched_at: float = 0.0
-
-
 def get_configured_reddit_proxy() -> Optional[str]:
     """Gets user-configured proxy from environment or config.json."""
-    p = os.getenv("REDDIT_PROXY", "").strip() or os.getenv("HTTP_PROXY", "").strip()
-    if not p:
-        cfg_path = os.path.join(os.path.dirname(__file__), "config.json")
-        if os.path.exists(cfg_path):
-            try:
-                with open(cfg_path, "r", encoding="utf-8") as f:
-                    cfg = json.load(f)
-                    p = cfg.get("reddit_proxy", "").strip()
-            except Exception:
-                pass
-    return p or None
+    custom_proxy, _ = proxy_manager._load_runtime_proxy_settings()
+    return custom_proxy
 
 
-def fetch_reddit_json(path_or_url: str = "/r/CrackWatch/new.json?limit=25", timeout: int = 5) -> Optional[Dict[str, Any]]:
+def fetch_reddit_json(path_or_url: str = "/r/CrackWatch/new.json?limit=25", timeout: int = 6) -> Optional[Dict[str, Any]]:
     """
-    Fetches Reddit JSON with intelligent auto-proxy failover, IP-ban shielding,
-    and privacy mirror fallbacks.
+    Fetches Reddit JSON with unified curl_cffi + auto-proxy failover.
     Prevents HTTP 429 and cloud datacenter IP blocks on services like Koyeb.
     """
-    global _last_working_reddit_proxy, _cached_reddit_proxies, _reddit_proxies_fetched_at
-
     headers = {
         "User-Agent": "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
         "Accept": "application/json, text/plain, */*",
-        "Accept-Language": "en-US,en;q=0.9"
+        "Accept-Language": "en-US,en;q=0.9",
     }
 
     sub_path = path_or_url if path_or_url.startswith("/") else ("/" + path_or_url.split("reddit.com/")[-1].lstrip("/"))
 
-    # 1. Custom user-configured proxy (if specified)
-    cfg_proxy = get_configured_reddit_proxy()
-    if cfg_proxy:
-        try:
-            p_dict = {"http": cfg_proxy, "https": cfg_proxy}
-            res = requests.get(f"https://old.reddit.com{sub_path}", headers=headers, proxies=p_dict, timeout=timeout)
-            if res.status_code == 200:
-                data = res.json()
-                if isinstance(data, dict) and "data" in data:
-                    return data
-        except Exception as e:
-            logger.debug(f"User Reddit proxy failed: {e}")
-
-    # 2. Direct attempt to old.reddit.com
-    for domain in ["https://old.reddit.com", "https://www.reddit.com"]:
-        try:
-            res = requests.get(f"{domain}{sub_path}", headers=headers, timeout=timeout)
-            if res.status_code == 200:
-                data = res.json()
-                if isinstance(data, dict) and "data" in data:
-                    return data
-        except Exception:
-            pass
-
-    # 3. Last Known Working Proxy Relay
-    if _last_working_reddit_proxy:
-        try:
-            p_dict = {"http": f"http://{_last_working_reddit_proxy}", "https": f"http://{_last_working_reddit_proxy}"}
-            res = requests.get(f"https://old.reddit.com{sub_path}", headers=headers, proxies=p_dict, timeout=timeout)
-            if res.status_code == 200:
-                data = res.json()
-                if isinstance(data, dict) and "data" in data:
-                    return data
-        except Exception:
-            _last_working_reddit_proxy = None
-
-    # 4. Fetch fresh elite rotating HTTPS proxies
-    now = time.time()
-    if now - _reddit_proxies_fetched_at > 300 or not _cached_reddit_proxies:
-        try:
-            p_res = requests.get(
-                "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=2500&country=all&ssl=yes&anonymity=elite",
-                timeout=4
-            )
-            if p_res.status_code == 200:
-                _cached_reddit_proxies = [p.strip() for p in p_res.text.splitlines() if p.strip()]
-                _reddit_proxies_fetched_at = now
-        except Exception:
-            pass
-
-    for candidate in _cached_reddit_proxies[:8]:
-        try:
-            p_dict = {"http": f"http://{candidate}", "https": f"http://{candidate}"}
-            res = requests.get(f"https://old.reddit.com{sub_path}", headers=headers, proxies=p_dict, timeout=4)
-            if res.status_code == 200:
-                data = res.json()
-                if isinstance(data, dict) and "data" in data:
-                    _last_working_reddit_proxy = candidate
-                    logger.info(f"Bypassed Reddit firewall block via auto-proxy ({candidate})")
-                    return data
-        except Exception:
-            continue
-
-    # 5. Public Privacy Mirror Gateways (Redlib / SafeReddit)
-    for mirror in ["https://redlib.privacynerd.de", "https://safereddit.com"]:
-        try:
-            res = requests.get(f"{mirror}{sub_path}", headers=headers, timeout=timeout)
-            if res.status_code == 200:
-                data = res.json()
-                if isinstance(data, dict) and "data" in data:
-                    return data
-        except Exception:
-            pass
+    for domain in ("https://old.reddit.com", "https://www.reddit.com"):
+        data = proxy_manager.fetch_json(f"{domain}{sub_path}", headers=headers, timeout=timeout, allow_proxy=True)
+        if isinstance(data, dict) and "data" in data:
+            return data
 
     return None
 
@@ -228,45 +144,27 @@ def fetch_reddit_feed(url: str) -> Optional[str]:
     """
     Fetches Reddit RSS/Atom feed with auto-proxy failover and TLS impersonation.
     """
-    global _last_working_reddit_proxy
-
-    # Standardize to old.reddit if www.reddit.com was passed
     target_url = url.replace("https://www.reddit.com", "https://old.reddit.com")
+    return proxy_manager.fetch_text(
+        target_url,
+        headers=REDDIT_HEADERS,
+        timeout=8,
+        require_valid=lambda t: "<entry>" in t or "<item>" in t,
+        allow_proxy=True,
+        silent_fail=True,
+    )
 
-    # 1. Custom or cached proxy
-    proxy_cand = get_configured_reddit_proxy() or _last_working_reddit_proxy
-    if proxy_cand:
-        try:
-            p_str = proxy_cand if proxy_cand.startswith("http") else f"http://{proxy_cand}"
-            res = requests.get(target_url, headers=REDDIT_HEADERS, proxies={"http": p_str, "https": p_str}, timeout=8)
-            if res.status_code == 200 and ("<entry>" in res.text or "<item>" in res.text):
-                return res.text
-        except Exception:
-            pass
 
-    # 2. Direct attempt
-    try:
-        res = requests.get(target_url, headers=REDDIT_HEADERS, timeout=8)
-        if res.status_code == 200 and ("<entry>" in res.text or "<item>" in res.text):
-            return res.text
-    except Exception as e:
-        logger.debug(f"Direct requests error fetching {target_url}: {e}")
-
-    # 3. Fallback attempt: curl_cffi Chrome impersonation
-    try:
-        from curl_cffi import requests as c_requests
-        c_headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9"
-        }
-        res_c = c_requests.get(target_url, headers=c_headers, impersonate="chrome120", timeout=8)
-        if res_c.status_code == 200 and ("<entry>" in res_c.text or "<item>" in res_c.text):
-            return res_c.text
-    except Exception:
-        pass
-
-    return None
+def fetch_web_content(url: str, headers: dict = None, timeout: int = 8, silent_fail: bool = False) -> Optional[str]:
+    """Fetches web content using curl_cffi, requests, and unified auto-proxy failover."""
+    req_headers = headers or STANDARD_HEADERS
+    return proxy_manager.fetch_text(
+        url,
+        headers=req_headers,
+        timeout=timeout,
+        allow_proxy=True,
+        silent_fail=silent_fail,
+    )
 
 
 
@@ -311,32 +209,6 @@ def parse_pubdate_to_kl(date_str: str) -> str:
         pass
 
     return f"`{date_str} GMT+8`"
-
-
-def fetch_web_content(url: str, headers: dict = None, timeout: int = 8, silent_fail: bool = False) -> Optional[str]:
-    """Fetches web content using curl_cffi (impersonating Chrome) with fallback to requests."""
-    req_headers = headers or STANDARD_HEADERS
-    if cffi_requests:
-        try:
-            r = cffi_requests.get(url, impersonate="chrome120", timeout=timeout)
-            if r.status_code == 200:
-                return r.text
-            if not silent_fail:
-                logger.warning(f"curl_cffi fetch {url} returned HTTP {r.status_code}")
-        except Exception as e:
-            logger.debug(f"curl_cffi failed for {url}: {e}, falling back to requests")
-
-    try:
-        r = requests.get(url, headers=req_headers, timeout=timeout)
-        if r.status_code == 200:
-            return r.text
-        if not silent_fail:
-            logger.warning(f"requests fetch {url} returned HTTP {r.status_code}")
-        return None
-    except Exception as e:
-        if not silent_fail:
-            logger.warning(f"Notice: Could not reach {url} (cloud datacenter filtered): {e}")
-        return None
 
 
 def update_seen_list(existing: List[Any], new_items: List[Any], max_len: int = 800) -> List[str]:
@@ -943,14 +815,20 @@ def check_onlinefix_feed(state: dict) -> List[Dict[str, Any]]:
 
     try:
         entries = []
-        # Try direct RSS first with silent_fail=True if not flagged as datacenter blocked
-        if not of_state.get("cf_blocked", False):
+        now_ts = int(time.time())
+        cf_blocked = of_state.get("cf_blocked", False)
+        cf_blocked_at = int(of_state.get("cf_blocked_at", 0))
+
+        # Retry direct/proxy RSS every 30 minutes instead of permanent lockdown
+        if not cf_blocked or (now_ts - cf_blocked_at > 1800):
             xml_text = fetch_web_content(ONLINEFIX_RSS_URL, timeout=8, silent_fail=True)
-            if xml_text:
+            if xml_text and "<item>" in xml_text:
                 entries = parse_rss_items(xml_text)
+                of_state["cf_blocked"] = False
             else:
                 of_state["cf_blocked"] = True
-                logger.info("Online-Fix.me RSS blocked by Cloudflare (HTTP 403 on cloud datacenter). Using official real-time Telegram mirror (https://t.me/s/onlinefix)...")
+                of_state["cf_blocked_at"] = now_ts
+                logger.info("Online-Fix.me RSS blocked; using real-time Telegram mirror (https://t.me/s/onlinefix)...")
 
         # Fallback to official Telegram real-time broadcast mirror (unblocked globally)
         if not entries:
@@ -1305,15 +1183,11 @@ def check_fling_feed(state: dict) -> List[Dict[str, Any]]:
 
     items: List[Dict[str, Any]] = []
 
-    # 1. Scrape FLiNG homepage (captures both brand-new and recently modified trainers)
+    # 1. Scrape FLiNG homepage (via curl_cffi + auto-proxy failover)
     try:
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-        }
-        r = requests.get(FLING_BASE_URL, headers=headers, timeout=12)
-        if r.status_code == 200:
-            r.encoding = "utf-8"
-            soup = BeautifulSoup(r.text, "html.parser")
+        html_text = fetch_web_content(FLING_BASE_URL, timeout=12, silent_fail=True)
+        if html_text:
+            soup = BeautifulSoup(html_text, "html.parser")
             articles = soup.find_all("article")
             for art in articles:
                 title_el = art.find(["h1", "h2", "h3"], class_="post-title")
@@ -1803,111 +1677,19 @@ def create_steamrip_embed(item: Dict[str, Any]):
     return embed
 
 
-_last_working_proxy: Optional[str] = None
-_cached_proxies: List[str] = []
-_proxies_fetched_at: float = 0.0
-
-
 def fetch_suo_catalog(limit: int = 150, timeout: int = 4) -> List[Dict[str, Any]]:
     """
     Fetches the newest games from SUO Wannabe using streaming chunk reading
-    to avoid downloading the massive 10.6MB full archive.
-    Tries direct connections first; if blocked by cloud datacenter firewalls,
-    automatically routes through a fast relay proxy to bypass the block completely.
+    via proxy_manager (negative-caches blocked direct routes and rotates auto-proxies).
     """
-    global _last_working_proxy, _cached_proxies, _proxies_fetched_at
-    import json
-    import time
-    import urllib3
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-    target_bytes = (limit * 450) if (limit and limit > 0) else 0
-
-    def parse_stream_response(response) -> Optional[List[Dict[str, Any]]]:
-        try:
-            chunks = []
-            total_read = 0
-            for chunk in response.iter_content(chunk_size=8192, decode_unicode=True):
-                if chunk:
-                    chunks.append(chunk)
-                    total_read += len(chunk)
-                    if target_bytes > 0 and total_read >= target_bytes:
-                        break
-            raw_text = "".join(chunks).strip()
-            if not raw_text.startswith("["):
-                return None
-            if raw_text.endswith("]"):
-                parsed = json.loads(raw_text)
-                if isinstance(parsed, list) and len(parsed) > 0:
-                    return parsed
-            last_brace = raw_text.rfind("}")
-            if last_brace == -1:
-                return None
-            valid_json_text = raw_text[:last_brace + 1] + "]"
-            parsed = json.loads(valid_json_text)
-            if isinstance(parsed, list) and len(parsed) > 0:
-                return parsed
-        except Exception:
-            return None
-        return None
-
-    # 1. Try Direct endpoints first
     endpoints = [
         (SUO_API_URL, {"User-Agent": STANDARD_HEADERS["User-Agent"], "Accept": "application/json"}, True),
-        (SUO_DIRECT_IP_URL, {"Host": "steamunlockonennabe.duckdns.org", "User-Agent": STANDARD_HEADERS["User-Agent"], "Accept": "application/json"}, False)
+        (SUO_DIRECT_IP_URL, {"Host": "steamunlockonennabe.duckdns.org", "User-Agent": STANDARD_HEADERS["User-Agent"], "Accept": "application/json"}, False),
     ]
-
-    for url, headers, verify_ssl in endpoints:
-        try:
-            with requests.get(url, headers=headers, stream=True, verify=verify_ssl, timeout=timeout) as r:
-                if r.status_code == 200:
-                    data = parse_stream_response(r)
-                    if data:
-                        return data
-        except Exception:
-            continue
-
-    # 2. Try Last Known Working Relay Proxy (instant bypass without re-fetching list)
-    if _last_working_proxy:
-        try:
-            p_dict = {"http": f"http://{_last_working_proxy}", "https": f"http://{_last_working_proxy}"}
-            with requests.get(SUO_API_URL, headers=STANDARD_HEADERS, proxies=p_dict, stream=True, timeout=5) as r:
-                if r.status_code == 200:
-                    data = parse_stream_response(r)
-                    if data:
-                        return data
-        except Exception:
-            _last_working_proxy = None
-
-    # 3. Fetch fresh elite proxies and find an active relay to bypass datacenter firewall
-    now = time.time()
-    if now - _proxies_fetched_at > 300 or not _cached_proxies:
-        try:
-            p_res = requests.get(
-                "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=2500&country=all&ssl=yes&anonymity=elite",
-                timeout=4
-            )
-            if p_res.status_code == 200:
-                _cached_proxies = [p.strip() for p in p_res.text.splitlines() if p.strip()]
-                _proxies_fetched_at = now
-        except Exception:
-            pass
-
-    for candidate in _cached_proxies[:8]:
-        try:
-            p_dict = {"http": f"http://{candidate}", "https": f"http://{candidate}"}
-            with requests.get(SUO_API_URL, headers=STANDARD_HEADERS, proxies=p_dict, stream=True, timeout=4) as r:
-                if r.status_code == 200:
-                    data = parse_stream_response(r)
-                    if data:
-                        _last_working_proxy = candidate
-                        logger.info(f"Bypassed SUO firewall block via relay proxy ({candidate})")
-                        return data
-        except Exception:
-            continue
-
-    logger.debug("SUO Wannabe endpoints unreachable")
-    return []
+    data = proxy_manager.fetch_stream_json_array(endpoints, limit=limit, timeout=timeout, allow_proxy=True)
+    if not data:
+        logger.debug("SUO Wannabe endpoints unreachable")
+    return data
 
 
 def check_suo_updates(state: dict) -> List[Dict[str, Any]]:
@@ -2266,39 +2048,28 @@ def check_steam_free_games(state: dict) -> List[Dict[str, Any]]:
     except Exception as e:
         logger.error(f"Error checking Steam store 100% specials: {e}")
 
-    # 2. Check Reddit r/FreeGamesOnSteam RSS Feed
+    # 2. Check Reddit r/FreeGamesOnSteam JSON Feed (with RSS fallback)
     try:
         import html
-        feed_r = fetch_reddit_feed("https://www.reddit.com/r/FreeGamesOnSteam/new/.rss")
-        if feed_r:
-            entries = re.findall(r'<entry>(.*?)</entry>', feed_r, re.DOTALL)
-            for e in entries:
-                id_m = re.search(r'<id>(.*?)</id>', e)
-                entry_id = id_m.group(1).strip() if id_m else ""
-                if not entry_id:
+        r_json = fetch_reddit_json("/r/FreeGamesOnSteam/new.json?limit=25")
+        if r_json and isinstance(r_json.get("data", {}).get("children"), list):
+            for c in r_json["data"]["children"]:
+                p = c.get("data", {})
+                entry_id = p.get("name", "").strip()
+                title = html.unescape(p.get("title", "").strip())
+                if not entry_id or not title or "discussion thread" in title.lower():
                     continue
-
-                title_m = re.search(r'<title>(.*?)</title>', e)
-                title = html.unescape(title_m.group(1).strip()) if title_m else ""
-                if not title or "discussion thread" in title.lower():
-                    continue
-
-                content_m = re.search(r'<content[^>]*>(.*?)</content>', e, re.DOTALL)
-                content = html.unescape(content_m.group(1)) if content_m else ""
-
+                content = f"{p.get('url', '')} {p.get('selftext', '')}"
                 steam_links = re.findall(r'https?://store\.steampowered\.com/(?:app|sub)/(\d+)/?', content)
                 app_id = steam_links[0] if steam_links else None
-
                 dedup_key = f"steam_{app_id}" if app_id else f"reddit_{entry_id}"
                 if dedup_key in seen_keys:
                     continue
-
-                link_m = re.search(r'<link\s+href="([^"]+)"', e)
-                reddit_link = link_m.group(1).strip() if link_m else ""
+                permalink = p.get("permalink", "")
+                reddit_link = f"https://www.reddit.com{permalink}" if permalink.startswith("/") else p.get("url", "")
                 store_url = f"https://store.steampowered.com/app/{app_id}/" if app_id else reddit_link
                 header_img = f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg" if app_id else None
-
-                item_obj = {
+                new_items.append({
                     "platform": "Steam",
                     "title": title,
                     "store_url": store_url,
@@ -2309,10 +2080,54 @@ def check_steam_free_games(state: dict) -> List[Dict[str, Any]]:
                     "badge_icon": STEAM_FREE_GAMES_ICON,
                     "color": COLOR_STEAM_FREE,
                     "time_kl": datetime.now(KL_TZ).strftime("%a, %b %d, %Y %I:%M %p GMT+8")
-                }
-                new_items.append(item_obj)
+                })
                 seen_keys.add(dedup_key)
                 newly_seen_keys.append(dedup_key)
+        else:
+            feed_r = fetch_reddit_feed("https://www.reddit.com/r/FreeGamesOnSteam/new/.rss")
+            if feed_r:
+                entries = re.findall(r'<entry>(.*?)</entry>', feed_r, re.DOTALL)
+                for e in entries:
+                    id_m = re.search(r'<id>(.*?)</id>', e)
+                    entry_id = id_m.group(1).strip() if id_m else ""
+                    if not entry_id:
+                        continue
+
+                    title_m = re.search(r'<title>(.*?)</title>', e)
+                    title = html.unescape(title_m.group(1).strip()) if title_m else ""
+                    if not title or "discussion thread" in title.lower():
+                        continue
+
+                    content_m = re.search(r'<content[^>]*>(.*?)</content>', e, re.DOTALL)
+                    content = html.unescape(content_m.group(1)) if content_m else ""
+
+                    steam_links = re.findall(r'https?://store\.steampowered\.com/(?:app|sub)/(\d+)/?', content)
+                    app_id = steam_links[0] if steam_links else None
+
+                    dedup_key = f"steam_{app_id}" if app_id else f"reddit_{entry_id}"
+                    if dedup_key in seen_keys:
+                        continue
+
+                    link_m = re.search(r'<link\s+href="([^"]+)"', e)
+                    reddit_link = link_m.group(1).strip() if link_m else ""
+                    store_url = f"https://store.steampowered.com/app/{app_id}/" if app_id else reddit_link
+                    header_img = f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg" if app_id else None
+
+                    item_obj = {
+                        "platform": "Steam",
+                        "title": title,
+                        "store_url": store_url,
+                        "original_price": "Free Giveaway",
+                        "until_date": "Limited Time Claim",
+                        "header_image": header_img,
+                        "publisher": "Steam",
+                        "badge_icon": STEAM_FREE_GAMES_ICON,
+                        "color": COLOR_STEAM_FREE,
+                        "time_kl": datetime.now(KL_TZ).strftime("%a, %b %d, %Y %I:%M %p GMT+8")
+                    }
+                    new_items.append(item_obj)
+                    seen_keys.add(dedup_key)
+                    newly_seen_keys.append(dedup_key)
     except Exception as e:
         logger.error(f"Error checking r/FreeGamesOnSteam: {e}")
 
@@ -2398,26 +2213,14 @@ def check_denuvo_status(state: dict, watchlist: Optional[List[Dict[str, str]]] =
     new_items: List[Dict[str, Any]] = []
     newly_seen_keys: List[str] = []
 
-    # 1. Check Reddit r/CrackWatch for verified Denuvo Removal announcements
+    # 1. Check Reddit r/CrackWatch JSON feed for verified Denuvo Removal announcements
     try:
-        xml_data = fetch_reddit_feed("https://www.reddit.com/r/CrackWatch/search.rss?q=%22Denuvo+Removed%22&restrict_sr=on&sort=new")
-        if xml_data:
-            soup = BeautifulSoup(xml_data, "html.parser")
-            for entry in soup.find_all("entry"):
-                title_tag = entry.find("title")
-                id_tag = entry.find("id")
-                link_tag = entry.find("link")
-                content_tag = entry.find("content")
-
-                if not title_tag or not id_tag:
-                    continue
-
-                raw_title = title_tag.get_text(strip=True)
-                entry_id = id_tag.get_text(strip=True)
-                url = link_tag.get("href", "") if link_tag else ""
-                content_html = content_tag.get_text() if content_tag else ""
-
-                # Check if title indicates a Denuvo removal
+        import html as _html
+        cw_json = fetch_reddit_json("/r/CrackWatch/new.json?limit=25")
+        if cw_json and isinstance(cw_json.get("data", {}).get("children"), list):
+            for c in cw_json["data"]["children"]:
+                p = c.get("data", {})
+                raw_title = _html.unescape(p.get("title", "").strip())
                 m = re.search(r'(?i)(?:denuvo\s+(?:has\s+been\s+)?removed\s+(?:from|in)\s+|\[denuvo\s+removed\]\s*)(.+)', raw_title)
                 if not m:
                     continue
@@ -2430,13 +2233,14 @@ def check_denuvo_status(state: dict, watchlist: Optional[List[Dict[str, str]]] =
                 if dedup_key in seen_keys:
                     continue
 
-                app_id = None
-                app_m = re.search(r'store\.steampowered\.com/app/(\d+)', content_html)
-                if app_m:
-                    app_id = app_m.group(1)
+                content_text = f"{p.get('url', '')} {p.get('selftext', '')}"
+                app_m = re.search(r'store\.steampowered\.com/app/(\d+)', content_text)
+                app_id = app_m.group(1) if app_m else None
+                permalink = p.get("permalink", "")
+                post_url = f"https://www.reddit.com{permalink}" if permalink.startswith("/") else p.get("url", "")
 
                 header_img = f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg" if app_id else None
-                store_url = f"https://store.steampowered.com/app/{app_id}/" if app_id else url
+                store_url = f"https://store.steampowered.com/app/{app_id}/" if app_id else post_url
 
                 new_items.append({
                     "event_type": "removed",
@@ -2607,15 +2411,14 @@ def check_steam_app_patches(state: dict, monitored_apps: Optional[List[Dict[str,
             max_date = last_date
             for it in items:
                 p_date = int(it.get("date", 0))
+                if p_date > max_date:
+                    max_date = p_date
                 if p_date <= last_date:
                     continue
 
                 title = it.get("title", "Game Update")
                 if not re.search(r'(?i)\b(?:patch|update|hotfix|version|v\d|build|notes|maintenance|changelog)\b', title):
                     continue
-
-                if p_date > max_date:
-                    max_date = p_date
 
                 raw_contents = it.get("contents", "")
                 clean_contents = re.sub(r'\[/?(?:h1|h2|h3|b|i|u|list|\*|p|img|url)[^\]]*\]', '', raw_contents)
@@ -2696,25 +2499,15 @@ def check_steam_free_weekends(state: dict) -> List[Dict[str, Any]]:
     newly_seen_keys: List[str] = []
 
     try:
-        # r/GameDeals actively indexes all official Steam Free Weekend events
-        xml_data = fetch_reddit_feed('https://www.reddit.com/r/GameDeals/search.rss?q=%22Free+Weekend%22+Steam&restrict_sr=on&sort=new')
-        if xml_data:
-            soup = BeautifulSoup(xml_data, "html.parser")
-            for entry in soup.find_all("entry"):
-                title_tag = entry.find("title")
-                id_tag = entry.find("id")
-                link_tag = entry.find("link")
-                content_tag = entry.find("content")
-
-                if not title_tag or not id_tag:
-                    continue
-
-                raw_title = title_tag.get_text(strip=True)
-                entry_id = id_tag.get_text(strip=True)
-                post_url = link_tag.get("href", "") if link_tag else ""
-                content_html = content_tag.get_text() if content_tag else ""
-
-                if "free weekend" not in raw_title.lower() or "steam" not in raw_title.lower():
+        import html as _html
+        # r/GameDeals new.json indexes Steam Free Weekend events reliably without 403/404 search traps
+        gd_json = fetch_reddit_json("/r/GameDeals/new.json?limit=25")
+        if gd_json and isinstance(gd_json.get("data", {}).get("children"), list):
+            for c in gd_json["data"]["children"]:
+                p = c.get("data", {})
+                entry_id = p.get("name", "").strip()
+                raw_title = _html.unescape(p.get("title", "").strip())
+                if not entry_id or "free weekend" not in raw_title.lower() or "steam" not in raw_title.lower():
                     continue
 
                 dedup_key = f"fw_{entry_id}"
@@ -2724,11 +2517,12 @@ def check_steam_free_weekends(state: dict) -> List[Dict[str, Any]]:
                 clean_name = re.sub(r'\[.*?\]|\(.*?\)', '', raw_title)
                 clean_name = re.sub(r'(?i)\bfree\s+weekend\b', '', clean_name).strip()
 
-                app_id = None
-                app_m = re.search(r'store\.steampowered\.com/app/(\d+)', content_html)
-                if app_m:
-                    app_id = app_m.group(1)
+                content_text = f"{p.get('url', '')} {p.get('selftext', '')}"
+                app_m = re.search(r'store\.steampowered\.com/app/(\d+)', content_text)
+                app_id = app_m.group(1) if app_m else None
 
+                permalink = p.get("permalink", "")
+                post_url = f"https://www.reddit.com{permalink}" if permalink.startswith("/") else p.get("url", "")
                 store_url = f"https://store.steampowered.com/app/{app_id}/" if app_id else post_url
                 header_img = f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg" if app_id else None
 

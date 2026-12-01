@@ -251,266 +251,268 @@ async def bot_monitor_task():
             logger.warning(f"Could not find Discord channel ID: {DISCORD_CHANNEL_ID}")
             return
 
-    # Check SteamRIP (https://steamrip.com/ - Pre-installed Steam Games)
-    if config.get("watch_steamrip", True):
-        try:
-            from external_monitors import create_steamrip_embed
-            logger.info("Checking SteamRIP (https://steamrip.com/)...")
-            updates = await asyncio.to_thread(monitor.check_steamrip_updates)
-            for upd in updates:
-                await channel.send(embed=create_steamrip_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking SteamRIP feed: {e}")
+        active_cfg = load_config()
 
-    # Check SteamUnlock Wannabe (https://steamunlockonennabe.click/)
-    if config.get("watch_steamunlockonennabe", True):
-        try:
-            from external_monitors import create_suo_embed
-            logger.info("Checking SUO Wannabe (https://steamunlockonennabe.click/)...")
-            updates = await asyncio.to_thread(monitor.check_suo_updates)
-            for upd in updates:
-                await channel.send(embed=create_suo_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking SUO Wannabe feed: {e}")
-
-    # Check Steam Deals & Promotions (Prices in MYR/RM)
-    if config.get("watch_steam_deals", True):
-        try:
-            from external_monitors import create_steam_deal_embed
-            logger.info("Checking Steam Specials & Promotions (MYR/RM)...")
-            updates = await asyncio.to_thread(monitor.check_steam_deals)
-            for upd in updates:
-                await channel.send(embed=create_steam_deal_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking Steam deals: {e}")
-
-    # Check 100% Free Steam Games & Giveaways
-    if config.get("watch_steam_free_games", True):
-        try:
-            from external_monitors import create_steam_free_game_embed
-            logger.info("Checking 100% Free Steam Games & Giveaways...")
-            updates = await asyncio.to_thread(monitor.check_steam_free_games)
-            for upd in updates:
-                await channel.send(embed=create_steam_free_game_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking Steam free games: {e}")
-
-    # Check Denuvo Status & Removal Tracker
-    if config.get("watch_denuvo_status", True):
-        try:
-            from external_monitors import create_denuvo_embed
-            logger.info("Checking Denuvo Status & Removal Tracker...")
-            denuvo_updates = await asyncio.to_thread(monitor.check_denuvo_status, config.get("denuvo_watchlist"))
-            for upd in denuvo_updates:
-                await channel.send(embed=create_denuvo_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking Denuvo status: {e}")
-
-    # Check Steam App Patches & Depots
-    if config.get("watch_steam_app_patches", True):
-        try:
-            from external_monitors import create_steam_patch_embed
-            logger.info("Checking Steam App Patches & Announcements...")
-            patch_updates = await asyncio.to_thread(monitor.check_steam_app_patches, config.get("monitored_steam_apps"))
-            for upd in patch_updates:
-                await channel.send(embed=create_steam_patch_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking Steam app patches: {e}")
-
-    # Check Steam Free Weekends
-    if config.get("watch_steam_free_weekends", True):
-        try:
-            from external_monitors import create_steam_free_weekend_embed
-            logger.info("Checking Steam Free Weekend promotions...")
-            fw_updates = await asyncio.to_thread(monitor.check_steam_free_weekends)
-            for upd in fw_updates:
-                await channel.send(embed=create_steam_free_weekend_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking Steam Free Weekends: {e}")
-
-    # Check Steam New Game & DLC Launches
-    if config.get("watch_steam_new_launches", True) or config.get("watch_steam_dlc_launches", True):
-        try:
-            from external_monitors import create_steam_new_launch_embed
-            inc_games = config.get("watch_steam_new_launches", True)
-            inc_dlc = config.get("watch_steam_dlc_launches", True)
-            logger.info("Checking Steam New Game & DLC Launches...")
-            launch_updates = await asyncio.to_thread(monitor.check_steam_new_launches, include_games=inc_games, include_dlc=inc_dlc)
-            for upd in launch_updates:
-                await channel.send(embed=create_steam_new_launch_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking Steam new launches: {e}")
-
-    # Check Daily Steam Release Radar (12:00 AM GMT+8)
-    if config.get("watch_daily_release_radar", True):
-        try:
-            from daily_release_radar import create_daily_release_radar_embed
-            daily_data = await asyncio.to_thread(monitor.check_daily_release_radar)
-            if daily_data:
-                logger.info(f"Posting Daily Steam Release Radar for {daily_data['date_display']}...")
-                embed = create_daily_release_radar_embed(daily_data)
-                poster_file = discord.File(daily_data["poster_path"], filename="daily_radar.png")
-                embed.set_image(url="attachment://daily_radar.png")
-                await channel.send(embed=embed, file=poster_file)
-                logger.info("Successfully posted Daily Steam Release Radar!")
-        except Exception as e:
-            logger.error(f"Error checking Daily Steam Release Radar: {e}")
-
-    # Check Steam Top 10 SUO Radars (Hourly, Daily 12am, Weekly Mon 12am, Monthly Month-End 12am)
-    if config.get("watch_steam_top10_suo", True):
-        try:
-            from steam_top10_radar import create_steam_top10_radar_embed
-            due_radars = await asyncio.to_thread(monitor.check_all_due_steam_top10_radars)
-            for top10_data in due_radars:
-                cadence_name = top10_data.get("cadence_name", "Hourly Radar")
-                logger.info(f"Posting {cadence_name} for {top10_data['date_display']}...")
-                embed = create_steam_top10_radar_embed(top10_data)
-                poster_file = discord.File(top10_data["poster_path"], filename="steam_top10_radar.png")
-                embed.set_image(url="attachment://steam_top10_radar.png")
-                await channel.send(embed=embed, file=poster_file)
-                logger.info(f"Successfully posted {cadence_name} to Discord!")
-        except Exception as e:
-            logger.error(f"Error checking Steam Top 10 SUO Radars: {e}")
-
-
-    # Check monitored game topics (CS.RIN.RU)
-    if config.get("watch_csrin", False):
-        topics = config.get("topics", [])
-        for topic_raw in topics:
-            t_id = scraper.extract_topic_id(topic_raw)
+        # Check SteamRIP (https://steamrip.com/ - Pre-installed Steam Games)
+        if active_cfg.get("watch_steamrip", True):
             try:
-                events = await asyncio.to_thread(monitor.check_topic, t_id)
-                await send_updates_to_target(channel, events, is_webhook=False)
+                from external_monitors import create_steamrip_embed
+                logger.info("Checking SteamRIP (https://steamrip.com/)...")
+                updates = await asyncio.to_thread(monitor.check_steamrip_updates)
+                for upd in updates:
+                    await channel.send(embed=create_steamrip_embed(upd))
             except Exception as e:
-                logger.error(f"Error checking topic {t_id}: {e}")
+                logger.error(f"Error checking SteamRIP feed: {e}")
 
-        # Check monitored subforums (if any)
-        subforums = config.get("subforums", [])
-        for f_raw in subforums:
-            f_id = scraper.extract_forum_id(f_raw)
+        # Check SteamUnlock Wannabe (https://steamunlockonennabe.click/)
+        if active_cfg.get("watch_steamunlockonennabe", True):
             try:
-                new_threads = await asyncio.to_thread(monitor.check_subforum, f_id)
-                for th in new_threads:
-                    await send_new_thread_to_target(channel, th, f_id, is_webhook=False)
+                from external_monitors import create_suo_embed
+                logger.info("Checking SUO Wannabe (https://steamunlockonennabe.click/)...")
+                updates = await asyncio.to_thread(monitor.check_suo_updates)
+                for upd in updates:
+                    await channel.send(embed=create_suo_embed(upd))
             except Exception as e:
-                logger.error(f"Error checking subforum {f_id}: {e}")
+                logger.error(f"Error checking SUO Wannabe feed: {e}")
 
-        # Check Global Live Feed (all new games & Steam updates)
-        if config.get("enable_global_feed", False):
-            feed_ids = config.get("subforum_feeds", ["10"])
-            cracks_only = config.get("csrin_cracks_bypasses_only", True)
-            for fid in feed_ids:
+        # Check Steam Deals & Promotions (Prices in MYR/RM)
+        if active_cfg.get("watch_steam_deals", True):
+            try:
+                from external_monitors import create_steam_deal_embed
+                logger.info("Checking Steam Specials & Promotions (MYR/RM)...")
+                updates = await asyncio.to_thread(monitor.check_steam_deals)
+                for upd in updates:
+                    await channel.send(embed=create_steam_deal_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking Steam deals: {e}")
+
+        # Check 100% Free Steam Games & Giveaways
+        if active_cfg.get("watch_steam_free_games", True):
+            try:
+                from external_monitors import create_steam_free_game_embed
+                logger.info("Checking 100% Free Steam Games & Giveaways...")
+                updates = await asyncio.to_thread(monitor.check_steam_free_games)
+                for upd in updates:
+                    await channel.send(embed=create_steam_free_game_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking Steam free games: {e}")
+
+        # Check Denuvo Status & Removal Tracker
+        if active_cfg.get("watch_denuvo_status", True):
+            try:
+                from external_monitors import create_denuvo_embed
+                logger.info("Checking Denuvo Status & Removal Tracker...")
+                denuvo_updates = await asyncio.to_thread(monitor.check_denuvo_status, active_cfg.get("denuvo_watchlist"))
+                for upd in denuvo_updates:
+                    await channel.send(embed=create_denuvo_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking Denuvo status: {e}")
+
+        # Check Steam App Patches & Depots
+        if active_cfg.get("watch_steam_app_patches", True):
+            try:
+                from external_monitors import create_steam_patch_embed
+                logger.info("Checking Steam App Patches & Announcements...")
+                patch_updates = await asyncio.to_thread(monitor.check_steam_app_patches, active_cfg.get("monitored_steam_apps"))
+                for upd in patch_updates:
+                    await channel.send(embed=create_steam_patch_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking Steam app patches: {e}")
+
+        # Check Steam Free Weekends
+        if active_cfg.get("watch_steam_free_weekends", True):
+            try:
+                from external_monitors import create_steam_free_weekend_embed
+                logger.info("Checking Steam Free Weekend promotions...")
+                fw_updates = await asyncio.to_thread(monitor.check_steam_free_weekends)
+                for upd in fw_updates:
+                    await channel.send(embed=create_steam_free_weekend_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking Steam Free Weekends: {e}")
+
+        # Check Steam New Game & DLC Launches
+        if active_cfg.get("watch_steam_new_launches", True) or active_cfg.get("watch_steam_dlc_launches", True):
+            try:
+                from external_monitors import create_steam_new_launch_embed
+                inc_games = active_cfg.get("watch_steam_new_launches", True)
+                inc_dlc = active_cfg.get("watch_steam_dlc_launches", True)
+                logger.info("Checking Steam New Game & DLC Launches...")
+                launch_updates = await asyncio.to_thread(monitor.check_steam_new_launches, include_games=inc_games, include_dlc=inc_dlc)
+                for upd in launch_updates:
+                    await channel.send(embed=create_steam_new_launch_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking Steam new launches: {e}")
+
+        # Check Daily Steam Release Radar (12:00 AM GMT+8)
+        if active_cfg.get("watch_daily_release_radar", True):
+            try:
+                from daily_release_radar import create_daily_release_radar_embed
+                daily_data = await asyncio.to_thread(monitor.check_daily_release_radar)
+                if daily_data:
+                    logger.info(f"Posting Daily Steam Release Radar for {daily_data['date_display']}...")
+                    embed = create_daily_release_radar_embed(daily_data)
+                    poster_file = discord.File(daily_data["poster_path"], filename="daily_radar.png")
+                    embed.set_image(url="attachment://daily_radar.png")
+                    await channel.send(embed=embed, file=poster_file)
+                    logger.info("Successfully posted Daily Steam Release Radar!")
+            except Exception as e:
+                logger.error(f"Error checking Daily Steam Release Radar: {e}")
+
+        # Check SUO Top 10 Radars (Hourly, Daily 12am, Weekly Mon 12am, Monthly Month-End 12am)
+        if active_cfg.get("watch_steam_top10_suo", True):
+            try:
+                from steam_top10_radar import create_steam_top10_radar_embed
+                due_radars = await asyncio.to_thread(monitor.check_all_due_steam_top10_radars)
+                for top10_data in due_radars:
+                    cadence_name = top10_data.get("cadence_name", "Hourly Radar")
+                    logger.info(f"Posting {cadence_name} for {top10_data['date_display']}...")
+                    embed = create_steam_top10_radar_embed(top10_data)
+                    poster_file = discord.File(top10_data["poster_path"], filename="steam_top10_radar.png")
+                    embed.set_image(url="attachment://steam_top10_radar.png")
+                    await channel.send(embed=embed, file=poster_file)
+                    logger.info(f"Successfully posted {cadence_name} to Discord!")
+            except Exception as e:
+                logger.error(f"Error checking SUO Top 10 Radars: {e}")
+
+
+        # Check monitored game topics (CS.RIN.RU)
+        if active_cfg.get("watch_csrin", False):
+            topics = active_cfg.get("topics", [])
+            for topic_raw in topics:
+                t_id = scraper.extract_topic_id(topic_raw)
                 try:
-                    feed_posts = await asyncio.to_thread(monitor.check_live_feed, fid)
-                    for post in feed_posts:
-                        is_rel, release_label = classify_release(post, cracks_only=cracks_only)
-                        if not is_rel:
-                            monitor.mark_post_seen(post.topic_id, post)
-                            continue
-
-                        meta = extract_metadata(post.clean_markdown, post.topic_title)
-                        rel_name = meta.get("release_name")
-                        links = monitor.extract_download_links(post.clean_markdown)
-
-                        if rel_name and monitor.is_release_duplicate(post.topic_id, rel_name):
-                            logger.info(f"Skipping duplicate release signature: {rel_name}")
-                            monitor.mark_post_seen(post.topic_id, post)
-                            continue
-
-                        if links and monitor.is_link_duplicate(post.topic_id, links):
-                            logger.info(f"Skipping global feed post #{post.post_id} - all download links already posted.")
-                            monitor.mark_post_seen(post.topic_id, post)
-                            continue
-
-                        embed = create_post_embed(post, release_label=release_label)
-                        await channel.send(embed=embed)
-                        logger.info(f"Posted Global Feed [{release_label}] for {post.topic_title} #{post.post_id}")
-                        monitor.mark_post_seen(post.topic_id, post)
-                        if rel_name:
-                            monitor.mark_release_seen(post.topic_id, rel_name)
-                        if links:
-                            monitor.mark_links_seen(post.topic_id, links)
-                        await asyncio.sleep(1)
+                    events = await asyncio.to_thread(monitor.check_topic, t_id)
+                    await send_updates_to_target(channel, events, is_webhook=False)
                 except Exception as e:
-                    logger.error(f"Error checking global live feed (f={fid}): {e}")
+                    logger.error(f"Error checking topic {t_id}: {e}")
 
-    # Check Steam Client Version Updates (OpenSteam001/steam-monitor)
-    if config.get("watch_steam_versions", True):
-        try:
-            steam_updates = await asyncio.to_thread(monitor.check_steam_client_version)
-            if steam_updates:
-                from steam_client_watcher import create_steam_monitor_embed
-                for upd in steam_updates:
-                    embed = create_steam_monitor_embed(upd)
-                    await channel.send(embed=embed)
-        except Exception as e:
-            logger.error(f"Error checking Steam Client updates: {e}")
+            # Check monitored subforums (if any)
+            subforums = active_cfg.get("subforums", [])
+            for f_raw in subforums:
+                f_id = scraper.extract_forum_id(f_raw)
+                try:
+                    new_threads = await asyncio.to_thread(monitor.check_subforum, f_id)
+                    for th in new_threads:
+                        await send_new_thread_to_target(channel, th, f_id, is_webhook=False)
+                except Exception as e:
+                    logger.error(f"Error checking subforum {f_id}: {e}")
 
-    # Check FitGirl Repacks (Signature Magenta Color)
-    if config.get("watch_fitgirl", True):
-        try:
-            from external_monitors import create_fitgirl_embed
-            logger.info("Checking FitGirl Repacks (https://fitgirl-repacks.site/)...")
-            updates = await asyncio.to_thread(monitor.check_fitgirl_updates)
-            for upd in updates:
-                await channel.send(embed=create_fitgirl_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking FitGirl feed: {e}")
+            # Check Global Live Feed (all new games & Steam updates)
+            if active_cfg.get("enable_global_feed", False):
+                feed_ids = active_cfg.get("subforum_feeds", ["10"])
+                cracks_only = active_cfg.get("csrin_cracks_bypasses_only", True)
+                for fid in feed_ids:
+                    try:
+                        feed_posts = await asyncio.to_thread(monitor.check_live_feed, fid)
+                        for post in feed_posts:
+                            is_rel, release_label = classify_release(post, cracks_only=cracks_only)
+                            if not is_rel:
+                                monitor.mark_post_seen(post.topic_id, post)
+                                continue
 
-    # Check DODI Repacks (Signature Emerald Green Color)
-    if config.get("watch_dodi", True):
-        try:
-            from external_monitors import create_dodi_embed
-            logger.info("Checking DODI Repacks (https://dodi-repacks.site/)...")
-            updates = await asyncio.to_thread(monitor.check_dodi_updates)
-            for upd in updates:
-                await channel.send(embed=create_dodi_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking DODI feed: {e}")
+                            meta = extract_metadata(post.clean_markdown, post.topic_title)
+                            rel_name = meta.get("release_name")
+                            links = monitor.extract_download_links(post.clean_markdown)
 
-    # Check Reddit r/CrackWatch (Signature Orange-Red Color)
-    if config.get("watch_crackwatch_reddit", True):
-        try:
-            from external_monitors import create_crackwatch_embed
-            logger.info("Checking Reddit r/CrackWatch (r/CrackWatch)...")
-            updates = await asyncio.to_thread(monitor.check_crackwatch_updates)
-            for upd in updates:
-                await channel.send(embed=create_crackwatch_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking r/CrackWatch feed: {e}")
+                            if rel_name and monitor.is_release_duplicate(post.topic_id, rel_name):
+                                logger.info(f"Skipping duplicate release signature: {rel_name}")
+                                monitor.mark_post_seen(post.topic_id, post)
+                                continue
 
-    # Check Online-Fix.me (Multiplayer & Co-op Fixes translated to English)
-    if config.get("watch_onlinefix", True):
-        try:
-            from external_monitors import create_onlinefix_embed
-            logger.info("Checking Online-Fix.me (https://online-fix.me/)...")
-            updates = await asyncio.to_thread(monitor.check_onlinefix_updates)
-            for upd in updates:
-                await channel.send(embed=create_onlinefix_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking Online-Fix feed: {e}")
+                            if links and monitor.is_link_duplicate(post.topic_id, links):
+                                logger.info(f"Skipping global feed post #{post.post_id} - all download links already posted.")
+                                monitor.mark_post_seen(post.topic_id, post)
+                                continue
 
-    # Check WeMod / Wand (Game Trainers & Cheat Updates)
-    if config.get("watch_wemod", True):
-        try:
-            from external_monitors import create_wemod_embed
-            logger.info("Checking WeMod / Wand trainers (https://www.wemod.com/cheats?sort=latest)...")
-            updates = await asyncio.to_thread(monitor.check_wemod_updates)
-            for upd in updates:
-                await channel.send(embed=create_wemod_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking WeMod feed: {e}")
+                            embed = create_post_embed(post, release_label=release_label)
+                            await channel.send(embed=embed)
+                            logger.info(f"Posted Global Feed [{release_label}] for {post.topic_title} #{post.post_id}")
+                            monitor.mark_post_seen(post.topic_id, post)
+                            if rel_name:
+                                monitor.mark_release_seen(post.topic_id, rel_name)
+                            if links:
+                                monitor.mark_links_seen(post.topic_id, links)
+                            await asyncio.sleep(1)
+                    except Exception as e:
+                        logger.error(f"Error checking global live feed (f={fid}): {e}")
 
-    # Check FLiNG Trainer (PC Game Cheats & Trainers)
-    if config.get("watch_flingtrainer", True) or config.get("watch_fling", True):
-        try:
-            from external_monitors import create_fling_embed
-            logger.info("Checking FLiNG Trainer (https://flingtrainer.com/feed/)...")
-            updates = await asyncio.to_thread(monitor.check_fling_updates)
-            for upd in updates:
-                await channel.send(embed=create_fling_embed(upd))
-        except Exception as e:
-            logger.error(f"Error checking FLiNG Trainer feed: {e}")
+        # Check Steam Client Version Updates (OpenSteam001/steam-monitor)
+        if active_cfg.get("watch_steam_versions", True):
+            try:
+                steam_updates = await asyncio.to_thread(monitor.check_steam_client_version)
+                if steam_updates:
+                    from steam_client_watcher import create_steam_monitor_embed
+                    for upd in steam_updates:
+                        embed = create_steam_monitor_embed(upd)
+                        await channel.send(embed=embed)
+            except Exception as e:
+                logger.error(f"Error checking Steam Client updates: {e}")
+
+        # Check FitGirl Repacks (Signature Magenta Color)
+        if active_cfg.get("watch_fitgirl", True):
+            try:
+                from external_monitors import create_fitgirl_embed
+                logger.info("Checking FitGirl Repacks (https://fitgirl-repacks.site/)...")
+                updates = await asyncio.to_thread(monitor.check_fitgirl_updates)
+                for upd in updates:
+                    await channel.send(embed=create_fitgirl_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking FitGirl feed: {e}")
+
+        # Check DODI Repacks (Signature Emerald Green Color)
+        if active_cfg.get("watch_dodi", True):
+            try:
+                from external_monitors import create_dodi_embed
+                logger.info("Checking DODI Repacks (https://dodi-repacks.site/)...")
+                updates = await asyncio.to_thread(monitor.check_dodi_updates)
+                for upd in updates:
+                    await channel.send(embed=create_dodi_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking DODI feed: {e}")
+
+        # Check Reddit r/CrackWatch (Signature Orange-Red Color)
+        if active_cfg.get("watch_crackwatch_reddit", True):
+            try:
+                from external_monitors import create_crackwatch_embed
+                logger.info("Checking Reddit r/CrackWatch (r/CrackWatch)...")
+                updates = await asyncio.to_thread(monitor.check_crackwatch_updates)
+                for upd in updates:
+                    await channel.send(embed=create_crackwatch_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking r/CrackWatch feed: {e}")
+
+        # Check Online-Fix.me (Multiplayer & Co-op Fixes translated to English)
+        if active_cfg.get("watch_onlinefix", True):
+            try:
+                from external_monitors import create_onlinefix_embed
+                logger.info("Checking Online-Fix.me (https://online-fix.me/)...")
+                updates = await asyncio.to_thread(monitor.check_onlinefix_updates)
+                for upd in updates:
+                    await channel.send(embed=create_onlinefix_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking Online-Fix feed: {e}")
+
+        # Check WeMod / Wand (Game Trainers & Cheat Updates)
+        if active_cfg.get("watch_wemod", True):
+            try:
+                from external_monitors import create_wemod_embed
+                logger.info("Checking WeMod / Wand trainers (https://www.wemod.com/cheats?sort=latest)...")
+                updates = await asyncio.to_thread(monitor.check_wemod_updates)
+                for upd in updates:
+                    await channel.send(embed=create_wemod_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking WeMod feed: {e}")
+
+        # Check FLiNG Trainer (PC Game Cheats & Trainers)
+        if active_cfg.get("watch_flingtrainer", True) or active_cfg.get("watch_fling", True):
+            try:
+                from external_monitors import create_fling_embed
+                logger.info("Checking FLiNG Trainer (https://flingtrainer.com/feed/)...")
+                updates = await asyncio.to_thread(monitor.check_fling_updates)
+                for upd in updates:
+                    await channel.send(embed=create_fling_embed(upd))
+            except Exception as e:
+                logger.error(f"Error checking FLiNG Trainer feed: {e}")
 
 
 @bot.event
@@ -1055,7 +1057,14 @@ async def run_webhook_daemon(webhook_url: str):
                         if success:
                             logger.info(f"Successfully posted {cadence_name} via webhook!")
                         else:
-                            logger.warning(f"Failed to dispatch {cadence_name} webhook. Will retry on next check.")
+                            logger.warning(f"Failed to dispatch {cadence_name} webhook. Rolling back state to retry on next check.")
+                            cad_key = top10_data.get("cadence", "hourly")
+                            cad_state = monitor.state.get("suo_top10_cadences", {}).get(cad_key, {})
+                            if top10_data.get("prev_posted_key") is not None:
+                                cad_state["last_posted_key"] = top10_data["prev_posted_key"]
+                            else:
+                                cad_state.pop("last_posted_key", None)
+                            monitor.save_state(force=True)
                 except Exception as e:
                     logger.error(f"Error checking Steam Top 10 SUO Radars: {e}")
 
@@ -1345,15 +1354,22 @@ def start_health_server():
                     ("Steam New Game Launches", config.get("watch_steam_new_launches", True)),
                     ("Steam DLC Launches", config.get("watch_steam_dlc_launches", True)),
                     ("Daily Release Radar (12am GMT+8)", config.get("watch_daily_release_radar", True)),
-                    ("Steam Top 10 SUO Radar (12pm GMT+8)", config.get("watch_steam_top10_suo", True)),
+                    ("SUO Top 10 Radar (Hourly/Daily/Weekly/Monthly)", config.get("watch_steam_top10_suo", True)),
                     ("CS.RIN.RU", config.get("watch_csrin", False)),
                 ] if enabled
             ]
+            proxy_diag = {}
+            try:
+                from proxy_manager import get_proxy_diagnostics
+                proxy_diag = get_proxy_diagnostics()
+            except Exception:
+                pass
             resp = json.dumps({
                 "status": "healthy",
                 "service": "game-release-monitor",
                 "check_interval_seconds": int(config.get("check_interval_seconds", 60)),
-                "active_sources": active_srcs
+                "active_sources": active_srcs,
+                "proxy": proxy_diag,
             })
             self.wfile.write(resp.encode("utf-8"))
 
@@ -1449,8 +1465,9 @@ def start_health_server():
 
                     if action == "daily_radar":
                         logger.info("Admin Web Interface: Manual trigger for Daily Release Radar...")
-                        from daily_release_radar import check_daily_release_radar, create_daily_release_radar_embed
-                        daily_data = check_daily_release_radar(monitor.state, force=True)
+                        from daily_release_radar import create_daily_release_radar_embed
+                        with monitor._state_lock:
+                            daily_data = monitor.check_daily_release_radar(force=True)
                         if daily_data and webhook_url:
                             from discord import SyncWebhook
                             wb = SyncWebhook.from_url(webhook_url)
@@ -1472,9 +1489,10 @@ def start_health_server():
                             cadence = "weekly"
                         elif "monthly" in action:
                             cadence = "monthly"
-                        logger.info(f"Admin Web Interface: Manual trigger for Steam Top 10 ({cadence})...")
-                        from steam_top10_radar import check_steam_top10_radar, create_steam_top10_radar_embed
-                        top10_data = check_steam_top10_radar(monitor.state, force=True, cadence=cadence)
+                        logger.info(f"Admin Web Interface: Manual trigger for SUO Top 10 ({cadence})...")
+                        from steam_top10_radar import create_steam_top10_radar_embed
+                        with monitor._state_lock:
+                            top10_data = monitor.check_steam_top10_radar(force=True, cadence=cadence)
                         if top10_data and webhook_url:
                             from discord import SyncWebhook
                             wb = SyncWebhook.from_url(webhook_url)
@@ -1488,10 +1506,11 @@ def start_health_server():
                                 file_path=top10_data["poster_path"],
                                 file_name="steam_top10_radar.png"
                             )
-                        msg = f"Steam Top 10 ({cadence.capitalize()}) Infographic Poster generated & dispatched to Discord!"
+                        msg = f"SUO Top 10 ({cadence.capitalize()}) Infographic Poster generated & dispatched to Discord!"
                     elif action == "check_launches":
                         logger.info("Admin Web Interface: Manual trigger for Steam Launches...")
-                        updates = monitor.check_steam_new_launches()
+                        with monitor._state_lock:
+                            updates = monitor.check_steam_new_launches()
                         if updates and webhook_url:
                             from discord import SyncWebhook
                             from external_monitors import create_steam_new_launch_embed
@@ -1502,7 +1521,8 @@ def start_health_server():
                         msg = f"Steam launches checked! Found {len(updates)} new items."
                     elif action == "check_deals":
                         logger.info("Admin Web Interface: Manual trigger for Steam Deals...")
-                        updates = monitor.check_steam_deals()
+                        with monitor._state_lock:
+                            updates = monitor.check_steam_deals()
                         if updates and webhook_url:
                             from discord import SyncWebhook
                             from external_monitors import create_steam_deal_embed
@@ -1510,6 +1530,15 @@ def start_health_server():
                             for upd in updates:
                                 safe_webhook_send(wb, create_steam_deal_embed(upd), username="Steam Specials")
                         msg = f"Steam deals checked! Found {len(updates)} new deals."
+                    elif action == "test_proxy":
+                        from proxy_manager import _refresh_proxy_pool, get_proxy_diagnostics
+                        pool = _refresh_proxy_pool(force=True)
+                        diag = get_proxy_diagnostics()
+                        msg = (
+                            f"Auto-Proxy Pool refreshed ({len(pool)} live proxies). "
+                            f"Active routes: {len(diag.get('active_proxy_routes', {}))}, "
+                            f"Direct-blocked hosts: {diag.get('direct_blocked_hosts', [])}"
+                        )
                     else:
                         msg = f"Unknown action: {action}"
 
