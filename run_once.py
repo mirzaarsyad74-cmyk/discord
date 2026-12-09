@@ -246,9 +246,10 @@ def main():
         logger.info("Checking SUO Wannabe (https://steamunlockonennabe.click/)...")
         suo_updates = monitor.check_suo_updates()
         if suo_updates:
+            suo_tid = (config.get("thread_routes") or {}).get("suo_new_games")
             for upd in suo_updates:
                 embed = create_suo_embed(upd)
-                safe_webhook_send(webhook, embed, username="SUO Wannabe Monitor")
+                safe_webhook_send(webhook, embed, username="SUO Wannabe Monitor", thread_id=suo_tid)
                 logger.info(f"Posted SUO Wannabe release: {upd['title']}")
 
     # 6. Steam Deals & Promotions (Prices in MYR / RM)
@@ -380,10 +381,14 @@ def main():
         inc_dlc = config.get("watch_steam_dlc_launches", True)
         launch_updates = monitor.check_steam_new_launches(include_games=inc_games, include_dlc=inc_dlc)
         if launch_updates:
+            routes = config.get("thread_routes") or {}
+            game_tid = routes.get("steam_new_launches")
+            dlc_tid = routes.get("steam_dlc_launches")
             for upd in launch_updates:
-                u_name = "Steam DLC Launches" if upd.get("item_type") == "dlc" else "Steam Game Launches"
+                is_dlc = upd.get("item_type") == "dlc"
+                u_name = "Steam DLC Launches" if is_dlc else "Steam Game Launches"
                 embed = create_steam_new_launch_embed(upd)
-                safe_webhook_send(webhook, embed, username=u_name)
+                safe_webhook_send(webhook, embed, username=u_name, thread_id=(dlc_tid if is_dlc else game_tid))
                 logger.info(f"Posted Steam Launch [{upd.get('item_type')}]: {upd.get('title')}")
 
     # 15. Daily Steam Release Radar (12:00 AM GMT+8)

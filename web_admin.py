@@ -977,6 +977,38 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
     </div>
 
+    <!-- SECTION 3B: Discord Thread Routing -->
+    <div class="section-header">
+      <h2>🧵 Discord Thread Routing (Optional)</h2>
+      <span class="section-badge">Threads</span>
+    </div>
+    <div class="settings-panel">
+      <div class="field-group">
+        <label for="thread_suo_new_games">🔑 SUO Wannabe New Games (Thread ID or URL)</label>
+        <input type="text" id="thread_suo_new_games" placeholder="Leave blank for main #monitoring channel">
+      </div>
+      <div class="field-group">
+        <label for="thread_steam_new_launches">🚀 Steam New Game Launches (Thread ID or URL)</label>
+        <input type="text" id="thread_steam_new_launches" placeholder="Leave blank for main #monitoring channel">
+      </div>
+      <div class="field-group">
+        <label for="thread_steam_dlc_launches">🧩 Steam DLC Launches (Thread ID or URL)</label>
+        <input type="text" id="thread_steam_dlc_launches" placeholder="Leave blank for main #monitoring channel">
+      </div>
+      <div class="field-group">
+        <label for="thread_suo_top10_hourly">🏆 SUO Top 10 Hourly (Thread ID or URL)</label>
+        <input type="text" id="thread_suo_top10_hourly" placeholder="Leave blank for main #monitoring channel">
+      </div>
+      <div class="field-group">
+        <label for="thread_steam_deals">💸 Steam Deals MYR (Thread ID or URL)</label>
+        <input type="text" id="thread_steam_deals" placeholder="Leave blank for main #monitoring channel">
+      </div>
+      <div class="field-group">
+        <label for="thread_trainers">🧙 Trainers WeMod &amp; FLiNG (Thread ID or URL)</label>
+        <input type="text" id="thread_trainers" placeholder="Leave blank for main #monitoring channel">
+      </div>
+    </div>
+
     <!-- SECTION 4: Live Actions -->
     <div class="section-header">
       <h2>Quick Actions & Manual Triggers</h2>
@@ -1065,6 +1097,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (document.getElementById('reddit_proxy')) {
           document.getElementById('reddit_proxy').value = currentConfig.reddit_proxy || '';
         }
+        const THREAD_KEYS = ['suo_new_games', 'steam_new_launches', 'steam_dlc_launches', 'suo_top10_hourly', 'steam_deals', 'trainers'];
+        const tRoutes = currentConfig.thread_routes || {};
+        THREAD_KEYS.forEach(tk => {
+          const el = document.getElementById('thread_' + tk);
+          if (el) el.value = tRoutes[tk] || '';
+        });
       } catch (e) {
         console.error('Error loading config:', e);
       }
@@ -1102,6 +1140,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (autoProxyEl) {
         payload.auto_proxy_enabled = autoProxyEl.checked;
       }
+
+      const THREAD_KEYS = ['suo_new_games', 'steam_new_launches', 'steam_dlc_launches', 'suo_top10_hourly', 'steam_deals', 'trainers'];
+      payload.thread_routes = { ...(currentConfig.thread_routes || {}) };
+      THREAD_KEYS.forEach(tk => {
+        const el = document.getElementById('thread_' + tk);
+        if (el) payload.thread_routes[tk] = el.value.trim();
+      });
 
       const newPw = document.getElementById('admin_password').value.trim();
       if (newPw) {

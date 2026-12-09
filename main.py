@@ -91,6 +91,15 @@ def save_config(cfg: dict):
         except Exception:
             pass
 
+
+def resolve_thread_id(cfg: dict, route_key: str) -> Optional[str]:
+    """Resolves an optional Discord thread ID/URL from cfg['thread_routes']."""
+    routes = cfg.get("thread_routes") or {}
+    val = routes.get(route_key)
+    if val:
+        return str(val).strip()
+    return None
+
 config = load_config()
 
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "").strip()
@@ -944,7 +953,7 @@ async def run_webhook_daemon(webhook_url: str):
                 logger.info("Checking SteamRIP (https://steamrip.com/)...")
                 updates = await asyncio.to_thread(monitor.check_steamrip_updates)
                 for upd in updates:
-                    safe_webhook_send(webhook, create_steamrip_embed(upd), username="SteamRIP Monitor")
+                    safe_webhook_send(webhook, create_steamrip_embed(upd), username="SteamRIP Monitor", thread_id=resolve_thread_id(current_cfg, "steamrip"))
                     logger.info(f"Posted SteamRIP release: {upd['title']}")
 
             # Check SteamUnlock Wannabe (https://steamunlockonennabe.click/)
@@ -952,8 +961,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_suo_embed
                 logger.info("Checking SUO Wannabe (https://steamunlockonennabe.click/)...")
                 updates = await asyncio.to_thread(monitor.check_suo_updates)
+                suo_tid = resolve_thread_id(current_cfg, "suo_new_games")
                 for upd in updates:
-                    safe_webhook_send(webhook, create_suo_embed(upd), username="SUO Wannabe Monitor")
+                    safe_webhook_send(webhook, create_suo_embed(upd), username="SUO Wannabe Monitor", thread_id=suo_tid)
                     logger.info(f"Posted SUO Wannabe release: {upd['title']}")
 
             # Check Steam Deals & Promotions (Prices in MYR/RM)
@@ -961,8 +971,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_steam_deal_embed
                 logger.info("Checking Steam Specials & Promotions (MYR/RM)...")
                 updates = await asyncio.to_thread(monitor.check_steam_deals)
+                deals_tid = resolve_thread_id(current_cfg, "steam_deals")
                 for upd in updates:
-                    safe_webhook_send(webhook, create_steam_deal_embed(upd), username="Steam Specials")
+                    safe_webhook_send(webhook, create_steam_deal_embed(upd), username="Steam Specials", thread_id=deals_tid)
                     logger.info(f"Posted Steam Deal: {upd['name']} (-{upd['discount_percent']}%)")
 
             # Check 100% Free Steam Games & Giveaways
@@ -970,8 +981,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_steam_free_game_embed
                 logger.info("Checking 100% Free Steam Games & Giveaways...")
                 free_updates = await asyncio.to_thread(monitor.check_steam_free_games)
+                free_tid = resolve_thread_id(current_cfg, "steam_free_games")
                 for upd in free_updates:
-                    safe_webhook_send(webhook, create_steam_free_game_embed(upd), username="Steam Free Games")
+                    safe_webhook_send(webhook, create_steam_free_game_embed(upd), username="Steam Free Games", thread_id=free_tid)
                     logger.info(f"Posted Steam Free Game: {upd['title']}")
 
             # Check Denuvo Status & Removal Tracker
@@ -979,8 +991,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_denuvo_embed
                 logger.info("Checking Denuvo Status & Removal Tracker...")
                 denuvo_updates = await asyncio.to_thread(monitor.check_denuvo_status, current_cfg.get("denuvo_watchlist"))
+                denuvo_tid = resolve_thread_id(current_cfg, "denuvo")
                 for upd in denuvo_updates:
-                    safe_webhook_send(webhook, create_denuvo_embed(upd), username="Denuvo Tracker")
+                    safe_webhook_send(webhook, create_denuvo_embed(upd), username="Denuvo Tracker", thread_id=denuvo_tid)
                     logger.info(f"Posted Denuvo alert: {upd.get('title')}")
 
             # Check Steam App Patches & Depots
@@ -988,8 +1001,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_steam_patch_embed
                 logger.info("Checking Steam App Patches & Announcements...")
                 patch_updates = await asyncio.to_thread(monitor.check_steam_app_patches, current_cfg.get("monitored_steam_apps"))
+                patch_tid = resolve_thread_id(current_cfg, "steam_app_patches")
                 for upd in patch_updates:
-                    safe_webhook_send(webhook, create_steam_patch_embed(upd), username="Steam App Patches")
+                    safe_webhook_send(webhook, create_steam_patch_embed(upd), username="Steam App Patches", thread_id=patch_tid)
                     logger.info(f"Posted Steam Patch: {upd.get('title')}")
 
             # Check Steam Free Weekends
@@ -997,8 +1011,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_steam_free_weekend_embed
                 logger.info("Checking Steam Free Weekend promotions...")
                 fw_updates = await asyncio.to_thread(monitor.check_steam_free_weekends)
+                fw_tid = resolve_thread_id(current_cfg, "steam_free_weekends")
                 for upd in fw_updates:
-                    safe_webhook_send(webhook, create_steam_free_weekend_embed(upd), username="Steam Free Weekend")
+                    safe_webhook_send(webhook, create_steam_free_weekend_embed(upd), username="Steam Free Weekend", thread_id=fw_tid)
                     logger.info(f"Posted Steam Free Weekend: {upd.get('title')}")
 
             # Check Steam New Game & DLC Launches
@@ -1008,9 +1023,13 @@ async def run_webhook_daemon(webhook_url: str):
                 inc_dlc = current_cfg.get("watch_steam_dlc_launches", True)
                 logger.info("Checking Steam New Game & DLC Launches...")
                 launch_updates = await asyncio.to_thread(monitor.check_steam_new_launches, include_games=inc_games, include_dlc=inc_dlc)
+                game_launch_tid = resolve_thread_id(current_cfg, "steam_new_launches")
+                dlc_launch_tid = resolve_thread_id(current_cfg, "steam_dlc_launches")
                 for upd in launch_updates:
-                    u_name = "Steam DLC Launches" if upd.get("item_type") == "dlc" else "Steam Game Launches"
-                    safe_webhook_send(webhook, create_steam_new_launch_embed(upd), username=u_name)
+                    is_dlc = upd.get("item_type") == "dlc"
+                    u_name = "Steam DLC Launches" if is_dlc else "Steam Game Launches"
+                    target_tid = dlc_launch_tid if is_dlc else game_launch_tid
+                    safe_webhook_send(webhook, create_steam_new_launch_embed(upd), username=u_name, thread_id=target_tid)
                     logger.info(f"Posted Steam Launch [{upd.get('item_type')}]: {upd.get('title')}")
 
             # Check Daily Steam Release Radar (12:00 AM GMT+8)
@@ -1044,6 +1063,8 @@ async def run_webhook_daemon(webhook_url: str):
                     due_radars = await asyncio.to_thread(monitor.check_all_due_steam_top10_radars)
                     for top10_data in due_radars:
                         cadence_name = top10_data.get("cadence_name", "Hourly Radar")
+                        cad_key = top10_data.get("cadence", "hourly")
+                        top10_tid = resolve_thread_id(current_cfg, "suo_top10_hourly" if cad_key == "hourly" else "suo_top10_recaps")
                         logger.info(f"Posting {cadence_name} for {top10_data['date_display']} via Webhook...")
                         embed = create_steam_top10_radar_embed(top10_data)
                         embed.set_image(url="attachment://steam_top10_radar.png")
@@ -1052,7 +1073,8 @@ async def run_webhook_daemon(webhook_url: str):
                             embed,
                             username=f"Steam Top 10 ({cadence_name})",
                             file_path=top10_data["poster_path"],
-                            file_name="steam_top10_radar.png"
+                            file_name="steam_top10_radar.png",
+                            thread_id=top10_tid,
                         )
                         if success:
                             logger.info(f"Successfully posted {cadence_name} via webhook!")
@@ -1171,8 +1193,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_wemod_embed
                 logger.info("Checking WeMod / Wand trainers (https://www.wemod.com/cheats?sort=latest)...")
                 updates = await asyncio.to_thread(monitor.check_wemod_updates)
+                trainers_tid = resolve_thread_id(current_cfg, "trainers")
                 for upd in updates:
-                    safe_webhook_send(webhook, create_wemod_embed(upd), username="WeMod / Wand")
+                    safe_webhook_send(webhook, create_wemod_embed(upd), username="WeMod / Wand", thread_id=trainers_tid)
                     logger.info(f"Posted WeMod Trainer: {upd['game_name']} ({upd['action_type']})")
 
             # Check FLiNG Trainer (PC Game Cheats & Trainers)
@@ -1180,8 +1203,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_fling_embed, FLING_ICON
                 logger.info("Checking FLiNG Trainer (https://flingtrainer.com/feed/)...")
                 updates = await asyncio.to_thread(monitor.check_fling_updates)
+                trainers_tid = resolve_thread_id(current_cfg, "trainers")
                 for upd in updates:
-                    safe_webhook_send(webhook, create_fling_embed(upd), username="FLiNG Trainer", avatar_url=FLING_ICON)
+                    safe_webhook_send(webhook, create_fling_embed(upd), username="FLiNG Trainer", avatar_url=FLING_ICON, thread_id=trainers_tid)
                     logger.info(f"Posted FLiNG Trainer: {upd['game_name']} ({upd['action_type']})")
 
         except Exception as e:
@@ -1515,9 +1539,12 @@ def start_health_server():
                             from discord import SyncWebhook
                             from external_monitors import create_steam_new_launch_embed
                             wb = SyncWebhook.from_url(webhook_url)
+                            game_launch_tid = resolve_thread_id(config, "steam_new_launches")
+                            dlc_launch_tid = resolve_thread_id(config, "steam_dlc_launches")
                             for upd in updates:
-                                u_name = "Steam DLC Launches" if upd.get("item_type") == "dlc" else "Steam Game Launches"
-                                safe_webhook_send(wb, create_steam_new_launch_embed(upd), username=u_name)
+                                is_dlc = upd.get("item_type") == "dlc"
+                                u_name = "Steam DLC Launches" if is_dlc else "Steam Game Launches"
+                                safe_webhook_send(wb, create_steam_new_launch_embed(upd), username=u_name, thread_id=(dlc_launch_tid if is_dlc else game_launch_tid))
                         msg = f"Steam launches checked! Found {len(updates)} new items."
                     elif action == "check_deals":
                         logger.info("Admin Web Interface: Manual trigger for Steam Deals...")

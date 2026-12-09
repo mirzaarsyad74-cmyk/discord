@@ -391,6 +391,21 @@ DEFAULT_MONITOR_AVATARS: Dict[str, str] = {
 }
 
 
+def parse_thread_id(raw: Optional[Any]) -> Optional[int]:
+    """Extracts a numeric Discord thread ID from either a raw ID or a Discord thread URL."""
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    if s.isdigit():
+        return int(s)
+    m = re.search(r"/channels/\d+/(\d+)", s)
+    if m:
+        return int(m.group(1))
+    return None
+
+
 def safe_webhook_send(
     webhook: Any,
     embed: discord.Embed,
@@ -399,6 +414,8 @@ def safe_webhook_send(
     file: Optional[Any] = None,
     file_path: Optional[str] = None,
     file_name: Optional[str] = None,
+    thread_id: Optional[Any] = None,
+    silent: bool = False,
     max_retries: int = 3,
     delay: float = 1.2
 ) -> bool:
@@ -441,6 +458,11 @@ def safe_webhook_send(
             send_kwargs: Dict[str, Any] = {"embed": embed, "username": username}
             if resolved_avatar:
                 send_kwargs["avatar_url"] = resolved_avatar
+            parsed_tid = parse_thread_id(thread_id)
+            if parsed_tid:
+                send_kwargs["thread"] = discord.Object(id=parsed_tid)
+            if silent:
+                send_kwargs["silent"] = True
 
             if stored_path and os.path.exists(stored_path):
                 # Fresh discord.File handle created on every attempt
