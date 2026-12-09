@@ -89,7 +89,12 @@ def load_effective_config() -> Dict[str, Any]:
             doc = mongo_col.find_one({"key": "bot_config"})
             if doc and "value" in doc and isinstance(doc["value"], dict):
                 for k, v in doc["value"].items():
-                    local_cfg[k] = v
+                    if k == "thread_routes" and isinstance(v, dict) and isinstance(local_cfg.get(k), dict):
+                        merged_routes = dict(local_cfg[k])
+                        merged_routes.update(v)
+                        local_cfg[k] = merged_routes
+                    else:
+                        local_cfg[k] = v
                 logger.info("🍃 Successfully synced dynamic bot configuration from MongoDB Atlas!")
                 return local_cfg
         except Exception as e:
@@ -775,6 +780,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       <div class="card">
         <div class="card-info">
+          <div class="card-title">🏴 SteamRIP</div>
+          <div class="card-desc">Pre-installed Steam game releases and game updates from SteamRIP.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="watch_steamrip">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="card">
+        <div class="card-info">
           <div class="card-title">🏴‍☠️ FitGirl Repacks</div>
           <div class="card-desc">Official FitGirl RSS release announcements.</div>
         </div>
@@ -898,7 +914,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       'watch_csrin',
       'enable_global_feed',
       'watch_fitgirl',
-      'watch_dodi'
+      'watch_dodi',
+      'watch_steamrip'
     ];
 
     const THREAD_DEFS = [
