@@ -138,9 +138,21 @@
   "reddit_proxy": "",
   "thread_routes": {
     "suo_new_games": "1580116817261633636",
-    "steam_new_launches": "1580118000277921873"
-  },
-  "neon_database_url": "",
-  "supabase_url": "https://pbhojxubeuapmfvmuoig.supabase.co",
-  "supabase_key": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBiaG9qeHViZXVhcG1mdm11b2lnIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MzA2NjU2MiwiZXhwIjoyMTA4NjQyNTYyfQ.d0xrgE6_-WxtbL_i2MvD2SvHOMN3C8-7BesTfgAstSY"
+    "steam_new_launches": "1580118000277921873",
+    "suo_top10": "1580125976854011984",
+    "daily_radar": "1580116928717131776",
+    "steam_deals": "1580117002981220362",
+    "steam_free_games": "1580126327145627698",
+    "steam_free_weekends": "1580126428794724474",
+    "steam_dlc_launches": "1580126596604633098",
+    "steam_app_patches": "1580126678263406593",
+    "steam_versions": "1580126776716304456",
+    "denuvo": "1580126898338398280",
+    "crackwatch": "1580126981670834316",
+    "onlinefix": "1580127068421890128",
+    "wemod": "1580127161707135096",
+    "fling": "1580127231177658398",
+    "steamrip": "1580127408617562202",
+    "fitgirl": "1580127337574568009"
+  }
 }

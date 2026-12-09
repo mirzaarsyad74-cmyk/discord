@@ -6,10 +6,11 @@ ENV PORT=8000
 
 WORKDIR /app
 
-# Install system dependencies needed for curl_cffi and SSL certificates
+# Install system dependencies needed for curl_cffi, SSL, and crisp TrueType poster fonts
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # Install python dependencies

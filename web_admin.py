@@ -7,8 +7,6 @@ import logging
 from collections import deque
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional, List, Tuple
-import urllib.parse
-import requests
 
 logger = logging.getLogger("web_admin")
 KL_TZ = timezone(timedelta(hours=8))
@@ -35,7 +33,6 @@ logging.getLogger().addHandler(mem_handler)
 
 
 _mongo_admin_client = None
-_neon_admin_quota_exceeded = False
 
 
 def get_mongodb_uri(cfg: Optional[Dict[str, Any]] = None) -> str:
@@ -72,79 +69,10 @@ def get_mongodb_collection(collection_name: str = "bot_config", cfg: Optional[Di
         return None
 
 
-def get_supabase_credentials(cfg: Optional[Dict[str, Any]] = None) -> Tuple[str, str]:
-    """Resolves Supabase URL and Key."""
-    url = os.getenv("SUPABASE_URL", "").strip()
-    key = os.getenv("SUPABASE_KEY", "").strip()
-    if (not url or not key) and cfg:
-        url = url or cfg.get("supabase_url", "").strip()
-        key = key or cfg.get("supabase_key", "").strip()
-    if not url or not key:
-        cfg_path = os.path.join(os.path.dirname(__file__), "config.json")
-        if os.path.exists(cfg_path):
-            try:
-                with open(cfg_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    url = url or data.get("supabase_url", "").strip()
-                    key = key or data.get("supabase_key", "").strip()
-            except Exception:
-                pass
-    return url, key
-
-
-def get_neon_connection_string(cfg: Optional[Dict[str, Any]] = None) -> str:
-    """Resolves Neon PostgreSQL connection string."""
-    conn_str = os.getenv("NEON_DATABASE_URL", "").strip() or os.getenv("DATABASE_URL", "").strip()
-    if not conn_str and cfg:
-        conn_str = cfg.get("neon_database_url", "").strip() or cfg.get("database_url", "").strip()
-    if not conn_str:
-        cfg_path = os.path.join(os.path.dirname(__file__), "config.json")
-        if os.path.exists(cfg_path):
-            try:
-                with open(cfg_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    conn_str = data.get("neon_database_url", "").strip() or data.get("database_url", "").strip()
-            except Exception:
-                pass
-    return conn_str
-
-
-def query_neon(query: str, params: Optional[List[Any]] = None, cfg: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
-    """Executes a query against Neon's serverless HTTP API."""
-    global _neon_admin_quota_exceeded
-    if _neon_admin_quota_exceeded:
-        return None
-    conn_str = get_neon_connection_string(cfg)
-    if not conn_str:
-        return None
-    try:
-        parsed = urllib.parse.urlparse(conn_str)
-        host = parsed.hostname
-        if not host:
-            return None
-        endpoint = f"https://{host}/sql"
-        headers = {
-            "Neon-Connection-String": conn_str,
-            "Content-Type": "application/json"
-        }
-        payload: Dict[str, Any] = {"query": query}
-        if params is not None:
-            payload["params"] = params
-        res = requests.post(endpoint, headers=headers, json=payload, timeout=8)
-        if res.status_code == 200:
-            return res.json()
-        elif res.status_code == 402:
-            _neon_admin_quota_exceeded = True
-    except Exception as e:
-        logger.debug(f"Neon query error: {e}")
-    return None
-
-
 def load_effective_config() -> Dict[str, Any]:
     """
-    Loads config from local config.json and merges cloud config stored in MongoDB Atlas,
-    Supabase, or Neon DB (if present).
-    This ensures web UI changes persist across Koyeb rebuilds and restarts.
+    Loads config from local config.json and merges dynamic cloud config stored in MongoDB Atlas.
+    Ensures Web Admin UI changes persist across Koyeb rebuilds and restarts.
     """
     cfg_path = os.path.join(os.path.dirname(__file__), "config.json")
     local_cfg = {}
@@ -155,7 +83,6 @@ def load_effective_config() -> Dict[str, Any]:
         except Exception as e:
             logger.error(f"Error loading local config.json: {e}")
 
-    # 1. Primary: MongoDB Atlas
     mongo_col = get_mongodb_collection("bot_config", cfg=local_cfg)
     if mongo_col is not None:
         try:
@@ -168,41 +95,12 @@ def load_effective_config() -> Dict[str, Any]:
         except Exception as e:
             logger.debug(f"Could not fetch cloud config from MongoDB Atlas: {e}")
 
-    # 2. Secondary: Supabase Cloud DB
-    supa_url, supa_key = get_supabase_credentials(local_cfg)
-    if supa_url and supa_key:
-        try:
-            headers = {"apikey": supa_key, "Authorization": f"Bearer {supa_key}"}
-            res = requests.get(f"{supa_url}/rest/v1/bot_state?key=eq.bot_config&select=value", headers=headers, timeout=5)
-            if res.status_code == 200:
-                data = res.json()
-                if data and isinstance(data, list) and len(data) > 0 and "value" in data[0]:
-                    for k, v in data[0]["value"].items():
-                        local_cfg[k] = v
-                    logger.info("☁️ Successfully synced dynamic bot configuration from Supabase Cloud Database!")
-                    return local_cfg
-        except Exception as e:
-            logger.debug(f"Could not fetch cloud config from Supabase: {e}")
-
-    # 3. Tertiary: Neon Cloud DB
-    if not _neon_admin_quota_exceeded:
-        try:
-            neon_res = query_neon("SELECT value FROM bot_state WHERE key = $1", params=["bot_config"], cfg=local_cfg)
-            if neon_res and neon_res.get("rows") and len(neon_res["rows"]) > 0:
-                cloud_cfg = neon_res["rows"][0].get("value")
-                if isinstance(cloud_cfg, dict):
-                    for k, v in cloud_cfg.items():
-                        local_cfg[k] = v
-                    logger.info("⚡ Successfully synced dynamic bot configuration from Neon Cloud Database!")
-        except Exception as e:
-            logger.debug(f"Could not fetch cloud config from Neon: {e}")
-
     return local_cfg
 
 
 def save_effective_config(new_cfg: Dict[str, Any]):
     """
-    Saves configuration to local config.json and syncs to Cloud Databases (MongoDB, Supabase, Neon).
+    Saves configuration to local config.json and syncs to MongoDB Atlas.
     """
     cfg_path = os.path.join(os.path.dirname(__file__), "config.json")
     try:
@@ -211,9 +109,6 @@ def save_effective_config(new_cfg: Dict[str, Any]):
     except Exception as e:
         logger.error(f"Error writing config.json: {e}")
 
-    synced = False
-
-    # 1. Primary: MongoDB Atlas
     mongo_col = get_mongodb_collection("bot_config", cfg=new_cfg)
     if mongo_col is not None:
         try:
@@ -223,46 +118,8 @@ def save_effective_config(new_cfg: Dict[str, Any]):
                 upsert=True
             )
             logger.info("🍃 Persisted bot configuration to MongoDB Atlas!")
-            synced = True
         except Exception as e:
             logger.warning(f"Could not persist config to MongoDB Atlas: {e}")
-
-    # 2. Secondary: Supabase Cloud Database
-    supa_url, supa_key = get_supabase_credentials(new_cfg)
-    if supa_url and supa_key:
-        try:
-            headers = {
-                "apikey": supa_key,
-                "Authorization": f"Bearer {supa_key}",
-                "Content-Type": "application/json",
-                "Prefer": "resolution=merge-duplicates"
-            }
-            res = requests.post(
-                f"{supa_url}/rest/v1/bot_state",
-                headers=headers,
-                json={"key": "bot_config", "value": new_cfg},
-                timeout=8
-            )
-            if res.status_code in (200, 201):
-                logger.info("☁️ Persisted bot configuration to Supabase Cloud Database!")
-                synced = True
-        except Exception as e:
-            logger.warning(f"Could not persist config to Supabase: {e}")
-
-    # 3. Tertiary: Neon DB
-    if not synced and not _neon_admin_quota_exceeded:
-        try:
-            upsert_q = (
-                "INSERT INTO bot_state (key, value) "
-                "VALUES ($1, $2::jsonb) "
-                "ON CONFLICT (key) DO UPDATE "
-                "SET value = EXCLUDED.value, updated_at = NOW() "
-                "RETURNING key;"
-            )
-            query_neon(upsert_q, params=["bot_config", json.dumps(new_cfg)], cfg=new_cfg)
-            logger.info("☁️ Persisted bot configuration to Neon Cloud Database!")
-        except Exception as e:
-            logger.warning(f"Could not persist config to Neon: {e}")
 
 
 def get_admin_password(cfg: Dict[str, Any]) -> str:
@@ -982,31 +839,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <h2>🧵 Discord Thread Routing (Optional)</h2>
       <span class="section-badge">Threads</span>
     </div>
-    <div class="settings-panel">
-      <div class="field-group">
-        <label for="thread_suo_new_games">🔑 SUO Wannabe New Games (Thread ID or URL)</label>
-        <input type="text" id="thread_suo_new_games" placeholder="Leave blank for main #monitoring channel">
-      </div>
-      <div class="field-group">
-        <label for="thread_steam_new_launches">🚀 Steam New Game Launches (Thread ID or URL)</label>
-        <input type="text" id="thread_steam_new_launches" placeholder="Leave blank for main #monitoring channel">
-      </div>
-      <div class="field-group">
-        <label for="thread_steam_dlc_launches">🧩 Steam DLC Launches (Thread ID or URL)</label>
-        <input type="text" id="thread_steam_dlc_launches" placeholder="Leave blank for main #monitoring channel">
-      </div>
-      <div class="field-group">
-        <label for="thread_suo_top10_hourly">🏆 SUO Top 10 Hourly (Thread ID or URL)</label>
-        <input type="text" id="thread_suo_top10_hourly" placeholder="Leave blank for main #monitoring channel">
-      </div>
-      <div class="field-group">
-        <label for="thread_steam_deals">💸 Steam Deals MYR (Thread ID or URL)</label>
-        <input type="text" id="thread_steam_deals" placeholder="Leave blank for main #monitoring channel">
-      </div>
-      <div class="field-group">
-        <label for="thread_trainers">🧙 Trainers WeMod &amp; FLiNG (Thread ID or URL)</label>
-        <input type="text" id="thread_trainers" placeholder="Leave blank for main #monitoring channel">
-      </div>
+    <div class="settings-panel" id="threadRoutesPanel">
+      <!-- Rendered dynamically from THREAD_DEFS -->
     </div>
 
     <!-- SECTION 4: Live Actions -->
@@ -1067,6 +901,49 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       'watch_dodi'
     ];
 
+    const THREAD_DEFS = [
+      ['suo_new_games', '🔑 SUO Wannabe New Games'],
+      ['steam_new_launches', '🚀 Steam New Game Launches'],
+      ['suo_top10', '🏆 SUO Top 10 Downloads (Default)'],
+      ['suo_top10_hourly', '⏱️ SUO Top 10 Hourly (Optional Override)'],
+      ['suo_top10_recaps', '📅 SUO Top 10 Daily/Weekly/Monthly (Override)'],
+      ['daily_radar', '🗓️ Daily Steam Release Radar'],
+      ['steam_deals', '💸 Steam Deals MYR'],
+      ['steam_free_games', '🎁 Steam 100% Free Games'],
+      ['steam_free_weekends', '🎮 Steam Free Weekends'],
+      ['steam_dlc_launches', '🧩 Steam DLC Launches'],
+      ['steam_app_patches', '🛠️ Steam App Patches'],
+      ['steam_versions', '🖥️ Steam Client Updates'],
+      ['denuvo', '🛡️ Denuvo Status Tracker'],
+      ['crackwatch', '💥 CrackWatch (Reddit)'],
+      ['onlinefix', '🌐 Online-Fix.me'],
+      ['wemod', '🧙 WeMod / Wand Trainers'],
+      ['fling', '⚡ FLiNG Trainer'],
+      ['steamrip', '🏴 SteamRIP'],
+      ['fitgirl', '🍓 FitGirl Repacks'],
+      ['dodi', '🟢 DODI Repacks'],
+      ['trainers', '🧙 Trainers Fallback (WeMod & FLiNG)']
+    ];
+
+    function renderThreadRouteInputs() {
+      const panel = document.getElementById('threadRoutesPanel');
+      if (!panel || panel.children.length > 0) return;
+      THREAD_DEFS.forEach(([key, labelText]) => {
+        const group = document.createElement('div');
+        group.className = 'field-group';
+        const label = document.createElement('label');
+        label.setAttribute('for', 'thread_' + key);
+        label.textContent = labelText + ' (Thread ID or URL)';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.id = 'thread_' + key;
+        input.placeholder = 'Leave blank for main #monitoring channel';
+        group.appendChild(label);
+        group.appendChild(input);
+        panel.appendChild(group);
+      });
+    }
+
     async function loadConfig() {
       try {
         const res = await fetch('/api/config');
@@ -1097,9 +974,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (document.getElementById('reddit_proxy')) {
           document.getElementById('reddit_proxy').value = currentConfig.reddit_proxy || '';
         }
-        const THREAD_KEYS = ['suo_new_games', 'steam_new_launches', 'steam_dlc_launches', 'suo_top10_hourly', 'steam_deals', 'trainers'];
         const tRoutes = currentConfig.thread_routes || {};
-        THREAD_KEYS.forEach(tk => {
+        renderThreadRouteInputs();
+        THREAD_DEFS.forEach(([tk]) => {
           const el = document.getElementById('thread_' + tk);
           if (el) el.value = tRoutes[tk] || '';
         });
@@ -1141,9 +1018,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         payload.auto_proxy_enabled = autoProxyEl.checked;
       }
 
-      const THREAD_KEYS = ['suo_new_games', 'steam_new_launches', 'steam_dlc_launches', 'suo_top10_hourly', 'steam_deals', 'trainers'];
       payload.thread_routes = { ...(currentConfig.thread_routes || {}) };
-      THREAD_KEYS.forEach(tk => {
+      THREAD_DEFS.forEach(([tk]) => {
         const el = document.getElementById('thread_' + tk);
         if (el) payload.thread_routes[tk] = el.value.trim();
       });

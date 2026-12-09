@@ -332,6 +332,13 @@ def check_daily_release_radar(state: dict, force: bool = False) -> Optional[Dict
     poster_path = os.path.join(assets_dir, poster_filename)
     generate_daily_poster(selected_items, today_pattern, poster_path)
 
+    # Prune daily radar PNGs older than 48 hours
+    try:
+        from steam_top10_radar import cleanup_old_posters
+        cleanup_old_posters(assets_dir, max_age_hours=48)
+    except Exception:
+        pass
+
     # Mark as posted
     radar_state["last_posted_date"] = today_key
 

@@ -127,11 +127,30 @@ def save_suo_snapshot(cadence: str, period_key: str, games: List[Dict[str, Any]]
             {"$set": snapshot_doc},
             upsert=True,
         )
+        # TTL Retention Cleanup: keep hourly snapshots for 7 days, daily for 90 days
+        now_utc = datetime.now(timezone.utc)
+        col.delete_many({"cadence": "hourly", "updated_at": {"$lt": now_utc - timedelta(days=7)}})
+        col.delete_many({"cadence": "daily", "updated_at": {"$lt": now_utc - timedelta(days=90)}})
         logger.info(f"🍃 Saved SUO Top 10 snapshot for cadence '{cadence}' ({period_key}) into MongoDB Atlas!")
         return True
     except Exception as e:
         logger.warning(f"Could not persist snapshot to MongoDB Atlas: {e}")
         return False
+
+
+def cleanup_old_posters(directory: str, max_age_hours: int = 24):
+    """Deletes generated PNG posters older than max_age_hours so container disk stays clean."""
+    if not directory or not os.path.isdir(directory):
+        return
+    cutoff = datetime.now(timezone.utc).timestamp() - (max_age_hours * 3600)
+    try:
+        for fname in os.listdir(directory):
+            if fname.lower().endswith(".png"):
+                fpath = os.path.join(directory, fname)
+                if os.path.isfile(fpath) and os.path.getmtime(fpath) < cutoff:
+                    os.remove(fpath)
+    except Exception as e:
+        logger.debug(f"Poster cleanup skipped for {directory}: {e}")
 
 
 def load_previous_suo_snapshot(cadence: str, current_period_key: str, state: dict) -> Dict[str, Dict[str, Any]]:
@@ -722,6 +741,7 @@ def render_steam_top10_poster(
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     img.save(output_path, "PNG")
+    cleanup_old_posters(os.path.dirname(output_path), max_age_hours=24)
     logger.info(f"SUO Top 10 poster ({cadence}) saved to: {output_path}")
     return output_path
 
@@ -924,6 +944,29 @@ def create_steam_top10_radar_embed(data: Dict[str, Any]):
         "```"
     )
     embed.add_field(name="📊 Platform Archive Statistics", value=hud_table, inline=False)
+
+    # Compact Deep-Links field for Top 10 games (safely <= 980 chars)
+    games = data.get("games") or []
+    if games:
+        link_lines = []
+        total_len = 0
+        for idx, g in enumerate(games[:10], 1):
+            g_name = str(g.get("name", "Game"))[:30]
+            g_url = g.get("store_url") or "https://steamunlockonennabe.click/"
+            dls = int(g.get("downloads", 0) or 0)
+            delta = int(g.get("delta_dl", 0) or 0)
+            stat = f"+{delta:,} ({dls:,})" if delta > 0 else f"{dls:,} DLs"
+            line = f"**#{idx}** [{g_name}]({g_url}) — `{stat}`"
+            if total_len + len(line) + 1 > 920:
+                break
+            link_lines.append(line)
+            total_len += len(line) + 1
+        link_lines.append("🌐 **[Browse Full SUO Catalog](https://steamunlockonennabe.click/)**")
+        embed.add_field(
+            name="🔗 Top 10 Quick Links",
+            value="\n".join(link_lines),
+            inline=False,
+        )
 
     embed.set_footer(
         text=f"{cadence_info['badge_suo']} • {total_count:,}+ Games in Catalog • GMT+8",

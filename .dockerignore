@@ -7,3 +7,8 @@ __pycache__/
 .git/
 .env
 *.log
+data/
+scripts/
+assets/steam_top10/
+assets/daily_radar/
+assets/examples/

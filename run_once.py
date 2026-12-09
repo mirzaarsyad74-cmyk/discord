@@ -231,14 +231,20 @@ def main():
                 if links:
                     monitor.mark_links_seen(post.topic_id, links)
 
+    routes = config.get("thread_routes") or {}
+    def resolve_tid(route_key, fallback_key=None):
+        val = routes.get(route_key) or (routes.get(fallback_key) if fallback_key else None)
+        return str(val).strip() if val else None
+
     # 4. SteamRIP Watcher (Signature Royal Indigo Color - https://steamrip.com/)
     if config.get("watch_steamrip", False):
         logger.info("Checking SteamRIP (https://steamrip.com/)...")
         sr_updates = monitor.check_steamrip_updates()
         if sr_updates:
+            sr_tid = resolve_tid("steamrip")
             for upd in sr_updates:
                 embed = create_steamrip_embed(upd)
-                safe_webhook_send(webhook, embed, username="SteamRIP Monitor")
+                safe_webhook_send(webhook, embed, username="SteamRIP Monitor", thread_id=sr_tid)
                 logger.info(f"Posted SteamRIP [{upd.get('type')}]: {upd['title']}")
 
     # 5. SteamUnlock Wannabe Watcher (https://steamunlockonennabe.click/)
@@ -246,7 +252,7 @@ def main():
         logger.info("Checking SUO Wannabe (https://steamunlockonennabe.click/)...")
         suo_updates = monitor.check_suo_updates()
         if suo_updates:
-            suo_tid = (config.get("thread_routes") or {}).get("suo_new_games")
+            suo_tid = resolve_tid("suo_new_games")
             for upd in suo_updates:
                 embed = create_suo_embed(upd)
                 safe_webhook_send(webhook, embed, username="SUO Wannabe Monitor", thread_id=suo_tid)
@@ -257,9 +263,10 @@ def main():
         logger.info("Checking Steam Specials & Promotions (MYR/RM)...")
         deal_updates = monitor.check_steam_deals()
         if deal_updates:
+            deals_tid = resolve_tid("steam_deals")
             for upd in deal_updates:
                 embed = create_steam_deal_embed(upd)
-                safe_webhook_send(webhook, embed, username="Steam Specials")
+                safe_webhook_send(webhook, embed, username="Steam Specials", thread_id=deals_tid)
                 logger.info(f"Posted Steam Deal: {upd['name']} (-{upd['discount_percent']}%)")
 
     # 6b. Steam 100% Free Games Watcher (Free to Keep Forever)
@@ -267,9 +274,10 @@ def main():
         logger.info("Checking 100% Free Steam Games & Giveaways...")
         free_updates = monitor.check_steam_free_games()
         if free_updates:
+            free_tid = resolve_tid("steam_free_games")
             for upd in free_updates:
                 embed = create_steam_free_game_embed(upd)
-                safe_webhook_send(webhook, embed, username="Steam Free Games")
+                safe_webhook_send(webhook, embed, username="Steam Free Games", thread_id=free_tid)
                 logger.info(f"Posted Steam Free Game: {upd['title']}")
 
     # 7. Steam Client Version Watch (OpenSteam001/steam-monitor protobuf)
@@ -277,11 +285,12 @@ def main():
         logger.info("Checking official Valve sources for Steam Client updates...")
         steam_updates = monitor.check_steam_client_version()
         if steam_updates:
+            sv_tid = resolve_tid("steam_versions")
             for upd in steam_updates:
                 embed = create_steam_monitor_embed(upd)
                 is_beta = "beta" in str(upd.get("channel_name", "")).lower()
                 client_bot_name = "Steam Client Beta" if is_beta else "Steam Client Stable"
-                safe_webhook_send(webhook, embed, username=client_bot_name)
+                safe_webhook_send(webhook, embed, username=client_bot_name, thread_id=sv_tid)
                 logger.info(f"Posted Steam Client Update: {upd.get('title')} ({upd.get('branch_display')})")
 
     # 8. FitGirl Repacks Watcher (Signature Magenta Color)
@@ -289,9 +298,10 @@ def main():
         logger.info("Checking FitGirl Repacks official feed...")
         fg_updates = monitor.check_fitgirl_updates()
         if fg_updates:
+            fg_tid = resolve_tid("fitgirl")
             for upd in fg_updates:
                 embed = create_fitgirl_embed(upd)
-                safe_webhook_send(webhook, embed, username="FitGirl Repacks")
+                safe_webhook_send(webhook, embed, username="FitGirl Repacks", thread_id=fg_tid)
                 logger.info(f"Posted FitGirl Repack: {upd['title']}")
 
     # 9. DODI Repacks Watcher (Signature Emerald Green Color)
@@ -299,9 +309,10 @@ def main():
         logger.info("Checking DODI Repacks official feed...")
         dodi_updates = monitor.check_dodi_updates()
         if dodi_updates:
+            dodi_tid = resolve_tid("dodi")
             for upd in dodi_updates:
                 embed = create_dodi_embed(upd)
-                safe_webhook_send(webhook, embed, username="DODI Repacks")
+                safe_webhook_send(webhook, embed, username="DODI Repacks", thread_id=dodi_tid)
                 logger.info(f"Posted DODI Repack: {upd['title']}")
 
     # 7. Reddit r/CrackWatch Watcher (Signature Orange-Red Color)
@@ -309,9 +320,10 @@ def main():
         logger.info("Checking Reddit r/CrackWatch feed...")
         cw_updates = monitor.check_crackwatch_updates()
         if cw_updates:
+            cw_tid = resolve_tid("crackwatch")
             for upd in cw_updates:
                 embed = create_crackwatch_embed(upd)
-                safe_webhook_send(webhook, embed, username="Reddit CrackWatch")
+                safe_webhook_send(webhook, embed, username="Reddit CrackWatch", thread_id=cw_tid)
                 logger.info(f"Posted r/CrackWatch: {upd['title']}")
 
     # 8. Online-Fix.me Watcher (Signature Neon Electric Aqua Color)
@@ -319,9 +331,10 @@ def main():
         logger.info("Checking Online-Fix.me feed...")
         of_updates = monitor.check_onlinefix_updates()
         if of_updates:
+            of_tid = resolve_tid("onlinefix")
             for upd in of_updates:
                 embed = create_onlinefix_embed(upd)
-                safe_webhook_send(webhook, embed, username="Online-Fix.me")
+                safe_webhook_send(webhook, embed, username="Online-Fix.me", thread_id=of_tid)
                 logger.info(f"Posted Online-Fix: {upd['title']}")
 
     # 9. WeMod / Wand Watcher (Signature Electric Iris / Wand Indigo Color)
@@ -329,9 +342,10 @@ def main():
         logger.info("Checking WeMod / Wand trainer releases & updates...")
         wm_updates = monitor.check_wemod_updates()
         if wm_updates:
+            wemod_tid = resolve_tid("wemod", "trainers")
             for upd in wm_updates:
                 embed = create_wemod_embed(upd)
-                safe_webhook_send(webhook, embed, username="WeMod / Wand")
+                safe_webhook_send(webhook, embed, username="WeMod / Wand", thread_id=wemod_tid)
                 logger.info(f"Posted WeMod Trainer: {upd['game_name']} ({upd['action_type']})")
 
     # 10. FLiNG Trainer Watcher (Signature Steel Cobalt Blue Color)
@@ -339,9 +353,10 @@ def main():
         logger.info("Checking FLiNG Trainer releases & updates...")
         fling_updates = monitor.check_fling_updates()
         if fling_updates:
+            fling_tid = resolve_tid("fling", "trainers")
             for upd in fling_updates:
                 embed = create_fling_embed(upd)
-                safe_webhook_send(webhook, embed, username="FLiNG Trainer", avatar_url=FLING_ICON)
+                safe_webhook_send(webhook, embed, username="FLiNG Trainer", avatar_url=FLING_ICON, thread_id=fling_tid)
                 logger.info(f"Posted FLiNG Trainer: {upd['game_name']} ({upd['action_type']})")
 
     # 11. Denuvo Removal & Addition Tracker
@@ -349,9 +364,10 @@ def main():
         logger.info("Checking Denuvo Status & Removal Tracker...")
         denuvo_updates = monitor.check_denuvo_status(config.get("denuvo_watchlist"))
         if denuvo_updates:
+            denuvo_tid = resolve_tid("denuvo")
             for upd in denuvo_updates:
                 embed = create_denuvo_embed(upd)
-                safe_webhook_send(webhook, embed, username="Denuvo Tracker")
+                safe_webhook_send(webhook, embed, username="Denuvo Tracker", thread_id=denuvo_tid)
                 logger.info(f"Posted Denuvo alert: {upd.get('title')}")
 
     # 12. Steam App Patches & Depot Watcher
@@ -359,9 +375,10 @@ def main():
         logger.info("Checking Steam App Patches & Announcements...")
         patch_updates = monitor.check_steam_app_patches(config.get("monitored_steam_apps"))
         if patch_updates:
+            patch_tid = resolve_tid("steam_app_patches")
             for upd in patch_updates:
                 embed = create_steam_patch_embed(upd)
-                safe_webhook_send(webhook, embed, username="Steam App Patches")
+                safe_webhook_send(webhook, embed, username="Steam App Patches", thread_id=patch_tid)
                 logger.info(f"Posted Steam Patch: {upd.get('title')}")
 
     # 13. Steam Free Weekend Watcher
@@ -369,9 +386,10 @@ def main():
         logger.info("Checking Steam Free Weekend promotions...")
         fw_updates = monitor.check_steam_free_weekends()
         if fw_updates:
+            fw_tid = resolve_tid("steam_free_weekends")
             for upd in fw_updates:
                 embed = create_steam_free_weekend_embed(upd)
-                safe_webhook_send(webhook, embed, username="Steam Free Weekend")
+                safe_webhook_send(webhook, embed, username="Steam Free Weekend", thread_id=fw_tid)
                 logger.info(f"Posted Steam Free Weekend: {upd.get('title')}")
 
     # 14. Steam New Game & DLC Launches Watcher
@@ -381,9 +399,8 @@ def main():
         inc_dlc = config.get("watch_steam_dlc_launches", True)
         launch_updates = monitor.check_steam_new_launches(include_games=inc_games, include_dlc=inc_dlc)
         if launch_updates:
-            routes = config.get("thread_routes") or {}
-            game_tid = routes.get("steam_new_launches")
-            dlc_tid = routes.get("steam_dlc_launches")
+            game_tid = resolve_tid("steam_new_launches")
+            dlc_tid = resolve_tid("steam_dlc_launches")
             for upd in launch_updates:
                 is_dlc = upd.get("item_type") == "dlc"
                 u_name = "Steam DLC Launches" if is_dlc else "Steam Game Launches"
@@ -404,7 +421,8 @@ def main():
                 embed,
                 username="Steam Release Radar",
                 file_path=daily_data["poster_path"],
-                file_name="daily_radar.png"
+                file_name="daily_radar.png",
+                thread_id=resolve_tid("daily_radar"),
             )
             logger.info("Posted Daily Steam Release Radar!")
 
@@ -415,6 +433,11 @@ def main():
         due_radars = monitor.check_all_due_steam_top10_radars()
         for top10_data in due_radars:
             cadence_name = top10_data.get("cadence_name", "Hourly Radar")
+            cad_key = top10_data.get("cadence", "hourly")
+            top10_tid = resolve_tid(
+                "suo_top10_hourly" if cad_key == "hourly" else "suo_top10_recaps",
+                "suo_top10",
+            )
             embed = create_steam_top10_radar_embed(top10_data)
             embed.set_image(url="attachment://steam_top10_radar.png")
             safe_webhook_send(
@@ -422,7 +445,8 @@ def main():
                 embed,
                 username=f"Steam Top 10 ({cadence_name})",
                 file_path=top10_data["poster_path"],
-                file_name="steam_top10_radar.png"
+                file_name="steam_top10_radar.png",
+                thread_id=top10_tid,
             )
             logger.info(f"Posted SUO Top 10 ({cadence_name})!")
 

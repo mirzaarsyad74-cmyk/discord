@@ -92,10 +92,12 @@ def save_config(cfg: dict):
             pass
 
 
-def resolve_thread_id(cfg: dict, route_key: str) -> Optional[str]:
-    """Resolves an optional Discord thread ID/URL from cfg['thread_routes']."""
+def resolve_thread_id(cfg: dict, route_key: str, fallback_key: Optional[str] = None) -> Optional[str]:
+    """Resolves an optional Discord thread ID/URL from cfg['thread_routes'], with optional fallback."""
     routes = cfg.get("thread_routes") or {}
     val = routes.get(route_key)
+    if not val and fallback_key:
+        val = routes.get(fallback_key)
     if val:
         return str(val).strip()
     return None
@@ -1041,12 +1043,14 @@ async def run_webhook_daemon(webhook_url: str):
                         logger.info(f"Posting Daily Steam Release Radar for {daily_data['date_display']} via Webhook...")
                         embed = create_daily_release_radar_embed(daily_data)
                         embed.set_image(url="attachment://daily_radar.png")
+                        daily_tid = resolve_thread_id(current_cfg, "daily_radar")
                         success = safe_webhook_send(
                             webhook,
                             embed,
                             username="Steam Release Radar",
                             file_path=daily_data["poster_path"],
-                            file_name="daily_radar.png"
+                            file_name="daily_radar.png",
+                            thread_id=daily_tid,
                         )
                         if success:
                             logger.info("Successfully posted Daily Steam Release Radar via webhook!")
@@ -1064,7 +1068,11 @@ async def run_webhook_daemon(webhook_url: str):
                     for top10_data in due_radars:
                         cadence_name = top10_data.get("cadence_name", "Hourly Radar")
                         cad_key = top10_data.get("cadence", "hourly")
-                        top10_tid = resolve_thread_id(current_cfg, "suo_top10_hourly" if cad_key == "hourly" else "suo_top10_recaps")
+                        top10_tid = resolve_thread_id(
+                            current_cfg,
+                            "suo_top10_hourly" if cad_key == "hourly" else "suo_top10_recaps",
+                            "suo_top10",
+                        )
                         logger.info(f"Posting {cadence_name} for {top10_data['date_display']} via Webhook...")
                         embed = create_steam_top10_radar_embed(top10_data)
                         embed.set_image(url="attachment://steam_top10_radar.png")
@@ -1147,9 +1155,10 @@ async def run_webhook_daemon(webhook_url: str):
                 steam_updates = await asyncio.to_thread(monitor.check_steam_client_version)
                 if steam_updates:
                     from steam_client_watcher import create_steam_monitor_embed
+                    sv_tid = resolve_thread_id(current_cfg, "steam_versions")
                     for upd in steam_updates:
                         embed = create_steam_monitor_embed(upd)
-                        safe_webhook_send(webhook, embed, username="Steam Client Watch")
+                        safe_webhook_send(webhook, embed, username="Steam Client Watch", thread_id=sv_tid)
                         logger.info(f"Posted Steam Client Update: {upd.get('title')} ({upd.get('branch_display')})")
 
             # Check FitGirl Repacks (Signature Magenta Color)
@@ -1157,8 +1166,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_fitgirl_embed
                 logger.info("Checking FitGirl Repacks (https://fitgirl-repacks.site/)...")
                 updates = await asyncio.to_thread(monitor.check_fitgirl_updates)
+                fg_tid = resolve_thread_id(current_cfg, "fitgirl")
                 for upd in updates:
-                    safe_webhook_send(webhook, create_fitgirl_embed(upd), username="FitGirl Repacks")
+                    safe_webhook_send(webhook, create_fitgirl_embed(upd), username="FitGirl Repacks", thread_id=fg_tid)
                     logger.info(f"Posted FitGirl Repack: {upd['title']}")
 
             # Check DODI Repacks (Signature Emerald Green Color)
@@ -1166,8 +1176,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_dodi_embed
                 logger.info("Checking DODI Repacks (https://dodi-repacks.site/)...")
                 updates = await asyncio.to_thread(monitor.check_dodi_updates)
+                dodi_tid = resolve_thread_id(current_cfg, "dodi")
                 for upd in updates:
-                    safe_webhook_send(webhook, create_dodi_embed(upd), username="DODI Repacks")
+                    safe_webhook_send(webhook, create_dodi_embed(upd), username="DODI Repacks", thread_id=dodi_tid)
                     logger.info(f"Posted DODI Repack: {upd['title']}")
 
             # Check Reddit r/CrackWatch (Signature Orange-Red Color)
@@ -1175,8 +1186,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_crackwatch_embed
                 logger.info("Checking Reddit r/CrackWatch (r/CrackWatch)...")
                 updates = await asyncio.to_thread(monitor.check_crackwatch_updates)
+                cw_tid = resolve_thread_id(current_cfg, "crackwatch")
                 for upd in updates:
-                    safe_webhook_send(webhook, create_crackwatch_embed(upd), username="Reddit CrackWatch")
+                    safe_webhook_send(webhook, create_crackwatch_embed(upd), username="Reddit CrackWatch", thread_id=cw_tid)
                     logger.info(f"Posted r/CrackWatch: {upd['title']}")
 
             # Check Online-Fix.me (Multiplayer & Co-op Fixes translated to English)
@@ -1184,8 +1196,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_onlinefix_embed
                 logger.info("Checking Online-Fix.me (https://online-fix.me/)...")
                 updates = await asyncio.to_thread(monitor.check_onlinefix_updates)
+                of_tid = resolve_thread_id(current_cfg, "onlinefix")
                 for upd in updates:
-                    safe_webhook_send(webhook, create_onlinefix_embed(upd), username="Online-Fix.me")
+                    safe_webhook_send(webhook, create_onlinefix_embed(upd), username="Online-Fix.me", thread_id=of_tid)
                     logger.info(f"Posted Online-Fix: {upd['title']}")
 
             # Check WeMod / Wand (Game Trainers & Cheat Updates)
@@ -1193,9 +1206,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_wemod_embed
                 logger.info("Checking WeMod / Wand trainers (https://www.wemod.com/cheats?sort=latest)...")
                 updates = await asyncio.to_thread(monitor.check_wemod_updates)
-                trainers_tid = resolve_thread_id(current_cfg, "trainers")
+                wemod_tid = resolve_thread_id(current_cfg, "wemod", "trainers")
                 for upd in updates:
-                    safe_webhook_send(webhook, create_wemod_embed(upd), username="WeMod / Wand", thread_id=trainers_tid)
+                    safe_webhook_send(webhook, create_wemod_embed(upd), username="WeMod / Wand", thread_id=wemod_tid)
                     logger.info(f"Posted WeMod Trainer: {upd['game_name']} ({upd['action_type']})")
 
             # Check FLiNG Trainer (PC Game Cheats & Trainers)
@@ -1203,9 +1216,9 @@ async def run_webhook_daemon(webhook_url: str):
                 from external_monitors import create_fling_embed, FLING_ICON
                 logger.info("Checking FLiNG Trainer (https://flingtrainer.com/feed/)...")
                 updates = await asyncio.to_thread(monitor.check_fling_updates)
-                trainers_tid = resolve_thread_id(current_cfg, "trainers")
+                fling_tid = resolve_thread_id(current_cfg, "fling", "trainers")
                 for upd in updates:
-                    safe_webhook_send(webhook, create_fling_embed(upd), username="FLiNG Trainer", avatar_url=FLING_ICON, thread_id=trainers_tid)
+                    safe_webhook_send(webhook, create_fling_embed(upd), username="FLiNG Trainer", avatar_url=FLING_ICON, thread_id=fling_tid)
                     logger.info(f"Posted FLiNG Trainer: {upd['game_name']} ({upd['action_type']})")
 
         except Exception as e:
@@ -1502,7 +1515,8 @@ def start_health_server():
                                 embed,
                                 username="Steam Release Radar",
                                 file_path=daily_data["poster_path"],
-                                file_name="daily_radar.png"
+                                file_name="daily_radar.png",
+                                thread_id=resolve_thread_id(config, "daily_radar"),
                             )
                         msg = "Daily Steam Release Radar generated & dispatched to Discord!"
                     elif action.startswith("top10_radar"):
@@ -1523,12 +1537,18 @@ def start_health_server():
                             embed = create_steam_top10_radar_embed(top10_data)
                             embed.set_image(url="attachment://steam_top10_radar.png")
                             cadence_name = top10_data.get("cadence_name", "Hourly Radar")
+                            top10_tid = resolve_thread_id(
+                                config,
+                                "suo_top10_hourly" if cadence == "hourly" else "suo_top10_recaps",
+                                "suo_top10",
+                            )
                             safe_webhook_send(
                                 wb,
                                 embed,
                                 username=f"Steam Top 10 ({cadence_name})",
                                 file_path=top10_data["poster_path"],
-                                file_name="steam_top10_radar.png"
+                                file_name="steam_top10_radar.png",
+                                thread_id=top10_tid,
                             )
                         msg = f"SUO Top 10 ({cadence.capitalize()}) Infographic Poster generated & dispatched to Discord!"
                     elif action == "check_launches":
@@ -1554,8 +1574,9 @@ def start_health_server():
                             from discord import SyncWebhook
                             from external_monitors import create_steam_deal_embed
                             wb = SyncWebhook.from_url(webhook_url)
+                            deals_tid = resolve_thread_id(config, "steam_deals")
                             for upd in updates:
-                                safe_webhook_send(wb, create_steam_deal_embed(upd), username="Steam Specials")
+                                safe_webhook_send(wb, create_steam_deal_embed(upd), username="Steam Specials", thread_id=deals_tid)
                         msg = f"Steam deals checked! Found {len(updates)} new deals."
                     elif action == "test_proxy":
                         from proxy_manager import _refresh_proxy_pool, get_proxy_diagnostics

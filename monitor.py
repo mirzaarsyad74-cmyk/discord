@@ -32,7 +32,6 @@ class ForumMonitor:
         self._mongo_client = None
         self._last_cloud_sync: float = 0.0
         self.is_dirty: bool = False
-        self._neon_exceeded_quota: bool = False
         self._state_lock = threading.RLock()
         self.state: Dict[str, Any] = self._load_state()
 
@@ -65,71 +64,8 @@ class ForumMonitor:
             logger.warning(f"MongoDB Atlas connection error: {e}")
             return None
 
-    def _get_neon_connection_string(self) -> str:
-        """Resolves Neon PostgreSQL connection string from environment variables or config.json."""
-        conn_str = os.getenv("NEON_DATABASE_URL", "").strip() or os.getenv("DATABASE_URL", "").strip()
-        if not conn_str:
-            cfg_path = os.path.join(os.path.dirname(__file__), "config.json")
-            if os.path.exists(cfg_path):
-                try:
-                    with open(cfg_path, "r", encoding="utf-8") as f:
-                        cfg = json.load(f)
-                        conn_str = cfg.get("neon_database_url", "").strip() or cfg.get("database_url", "").strip()
-                except Exception:
-                    pass
-        return conn_str
-
-    def _query_neon(self, query: str, params: Optional[List[Any]] = None) -> Optional[Dict[str, Any]]:
-        """Executes a SQL query against Neon's serverless HTTP API without requiring PostgreSQL native drivers."""
-        if self._neon_exceeded_quota:
-            return None
-        conn_str = self._get_neon_connection_string()
-        if not conn_str:
-            return None
-        try:
-            parsed = urllib.parse.urlparse(conn_str)
-            host = parsed.hostname
-            if not host:
-                return None
-            endpoint = f"https://{host}/sql"
-            headers = {
-                "Neon-Connection-String": conn_str,
-                "Content-Type": "application/json"
-            }
-            payload: Dict[str, Any] = {"query": query}
-            if params is not None:
-                payload["params"] = params
-            res = requests.post(endpoint, headers=headers, json=payload, timeout=8)
-            if res.status_code == 200:
-                return res.json()
-            elif res.status_code == 402:
-                if not self._neon_exceeded_quota:
-                    logger.warning("Neon compute unit limit reached (HTTP 402). Disabling Neon to prevent log spam.")
-                self._neon_exceeded_quota = True
-            else:
-                logger.warning(f"Neon HTTP SQL returned HTTP {res.status_code}: {res.text[:120]}")
-        except Exception as e:
-            logger.warning(f"Error executing query on Neon: {e}")
-        return None
-
-    def _get_supabase_credentials(self) -> Tuple[str, str]:
-        """Resolves Supabase URL and Key from environment variables or config.json."""
-        url = os.getenv("SUPABASE_URL", "").strip()
-        key = os.getenv("SUPABASE_KEY", "").strip()
-        if not url or not key:
-            cfg_path = os.path.join(os.path.dirname(__file__), "config.json")
-            if os.path.exists(cfg_path):
-                try:
-                    with open(cfg_path, "r", encoding="utf-8") as f:
-                        cfg = json.load(f)
-                        url = url or cfg.get("supabase_url", "").strip()
-                        key = key or cfg.get("supabase_key", "").strip()
-                except Exception:
-                    pass
-        return url, key
-
     def _load_state(self) -> Dict[str, Any]:
-        """Loads state from MongoDB Atlas (primary), Supabase (secondary), Neon, or local state.json."""
+        """Loads state from MongoDB Atlas (primary) or local state.json fallback."""
         # 1. Primary: MongoDB Atlas
         mongo_col = self._get_mongo_collection("bot_state")
         if mongo_col is not None:
@@ -146,58 +82,9 @@ class ForumMonitor:
                         pass
                     return cloud_state
             except Exception as e:
-                logger.warning(f"Could not load state from MongoDB Atlas, falling back: {e}")
+                logger.warning(f"Could not load state from MongoDB Atlas, falling back to local file: {e}")
 
-        # 2. Secondary: Supabase Cloud Database
-        supa_url, supa_key = self._get_supabase_credentials()
-        if supa_url and supa_key:
-            try:
-                headers = {
-                    "apikey": supa_key,
-                    "Authorization": f"Bearer {supa_key}"
-                }
-                res = requests.get(
-                    f"{supa_url}/rest/v1/bot_state?key=eq.main_state&select=value",
-                    headers=headers,
-                    timeout=8
-                )
-                if res.status_code == 200:
-                    data = res.json()
-                    if data and isinstance(data, list) and len(data) > 0 and "value" in data[0]:
-                        cloud_state = data[0]["value"]
-                        logger.info("☁️ Successfully loaded persistent bot state from Supabase Cloud Database!")
-                        try:
-                            os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
-                            with open(self.state_file, "w", encoding="utf-8") as f:
-                                json.dump(cloud_state, f, indent=2, ensure_ascii=False)
-                        except Exception:
-                            pass
-                        return cloud_state
-            except Exception as e:
-                logger.warning(f"Could not load state from Supabase, falling back to local file: {e}")
-
-        # 3. Tertiary: Neon Cloud Database
-        if not self._neon_exceeded_quota and self._get_neon_connection_string():
-            try:
-                res_data = self._query_neon(
-                    "SELECT value FROM bot_state WHERE key = $1",
-                    params=["main_state"]
-                )
-                if res_data and "rows" in res_data and len(res_data["rows"]) > 0:
-                    cloud_state = res_data["rows"][0].get("value")
-                    if cloud_state and isinstance(cloud_state, dict):
-                        logger.info("⚡ Successfully loaded persistent bot state from Neon Cloud Database!")
-                        try:
-                            os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
-                            with open(self.state_file, "w", encoding="utf-8") as f:
-                                json.dump(cloud_state, f, indent=2, ensure_ascii=False)
-                        except Exception:
-                            pass
-                        return cloud_state
-            except Exception as e:
-                logger.warning(f"Could not load state from Neon, falling back: {e}")
-
-        # 4. Local fallback
+        # 2. Local fallback
         if os.path.exists(self.state_file):
             try:
                 with open(self.state_file, "r", encoding="utf-8") as f:
@@ -208,7 +95,7 @@ class ForumMonitor:
 
     def save_state(self, force: bool = False):
         """
-        Saves state to local state.json and syncs to Cloud Database (MongoDB Atlas / Supabase / Neon).
+        Saves state to local state.json and syncs to MongoDB Atlas.
         Implements smart dirty-tracking, debouncing, and thread-safety via _state_lock.
         """
         with self._state_lock:
@@ -225,8 +112,6 @@ class ForumMonitor:
             if not force and not self.is_dirty and (now - self._last_cloud_sync < 300):
                 return
 
-            synced = False
-
             # 2a. Primary: MongoDB Atlas
             mongo_col = self._get_mongo_collection("bot_state")
             if mongo_col is not None:
@@ -238,50 +123,8 @@ class ForumMonitor:
                     )
                     self._last_cloud_sync = now
                     self.is_dirty = False
-                    synced = True
                 except Exception as e:
                     logger.warning(f"Failed to sync state to MongoDB Atlas: {e}")
-
-        # 2b. Secondary: Supabase Cloud Database
-        if not synced:
-            supa_url, supa_key = self._get_supabase_credentials()
-            if supa_url and supa_key:
-                try:
-                    headers = {
-                        "apikey": supa_key,
-                        "Authorization": f"Bearer {supa_key}",
-                        "Content-Type": "application/json",
-                        "Prefer": "resolution=merge-duplicates"
-                    }
-                    res = requests.post(
-                        f"{supa_url}/rest/v1/bot_state",
-                        headers=headers,
-                        json={"key": "main_state", "value": self.state},
-                        timeout=8
-                    )
-                    if res.status_code in (200, 201):
-                        self._last_cloud_sync = now
-                        self.is_dirty = False
-                        synced = True
-                except Exception as e:
-                    logger.warning(f"Failed to sync state to Supabase: {e}")
-
-        # 2c. Tertiary: Neon Cloud Database (if not exceeded quota)
-        if not synced and not self._neon_exceeded_quota and self._get_neon_connection_string():
-            try:
-                upsert_q = (
-                    "INSERT INTO bot_state (key, value) "
-                    "VALUES ($1, $2::jsonb) "
-                    "ON CONFLICT (key) DO UPDATE "
-                    "SET value = EXCLUDED.value, updated_at = NOW() "
-                    "RETURNING key"
-                )
-                res = self._query_neon(upsert_q, params=["main_state", json.dumps(self.state)])
-                if res:
-                    self._last_cloud_sync = now
-                    self.is_dirty = False
-            except Exception as e:
-                logger.warning(f"Failed to sync state to Neon: {e}")
 
 
     @staticmethod
