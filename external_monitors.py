@@ -1786,6 +1786,154 @@ def check_suo_updates(state: dict) -> List[Dict[str, Any]]:
     return list(reversed(new_items))
 
 
+def _suo_flag_bitmask(g: Dict[str, Any]) -> int:
+    """Encodes SUO Online (1), Bypass (2), and HV/Hypervisor (4) flags into a compact bitmask."""
+    def _is_yes(val: Any) -> bool:
+        if isinstance(val, bool):
+            return val
+        return str(val or "").strip().lower() in ("yes", "true", "1")
+
+    mask = 0
+    if _is_yes(g.get("online_supported")):
+        mask |= 1
+    if _is_yes(g.get("bypass_supported")):
+        mask |= 2
+    if _is_yes(g.get("hv_supported") or g.get("hypervisor_supported") or g.get("hv")):
+        mask |= 4
+    return mask
+
+
+def check_suo_status_upgrades(state: dict, newly_added_appids: Optional[set] = None) -> List[Dict[str, Any]]:
+    """
+    Detects existing SUO catalog games that newly upgrade to Online, Bypass, or HV support (No -> Yes).
+    Stores a compact {appid: bitmask} map in state['suo_status_flags'] to keep MongoDB state lightweight.
+    """
+    flags_map = state.setdefault("suo_status_flags", {})
+    data = fetch_suo_catalog(limit=35000, timeout=15)
+    if not data:
+        return []
+
+    # First-run baseline seeding: record all current flags silently without spamming Discord
+    if not flags_map:
+        for g in data:
+            appid = str(g.get("appid") or "").strip()
+            if appid:
+                flags_map[appid] = _suo_flag_bitmask(g)
+        logger.info(f"Initialized SUO status upgrade tracker with {len(flags_map)} catalog games.")
+        return []
+
+    skip_ids = newly_added_appids or set()
+    upgrades: List[Dict[str, Any]] = []
+
+    for g in data:
+        appid = str(g.get("appid") or "").strip()
+        if not appid:
+            continue
+        new_mask = _suo_flag_bitmask(g)
+        prev_mask = flags_map.get(appid)
+        flags_map[appid] = new_mask
+
+        if prev_mask is None or appid in skip_ids:
+            continue
+
+        gained = new_mask & ~int(prev_mask)
+        if not gained:
+            continue
+
+        gained_labels = []
+        if gained & 1:
+            gained_labels.append("🌐 Online: No → Yes")
+        if gained & 2:
+            gained_labels.append("⚡ Bypass: No → Yes")
+        if gained & 4:
+            gained_labels.append("🛡️ HV / Hypervisor: No → Yes")
+
+        name = g.get("name") or f"AppID {appid}"
+        size_gb = g.get("size_gb") or "N/A"
+        genre_id = int(g.get("primary_genre") or 0)
+        genre_name = SUO_GENRE_MAP.get(genre_id, "Game")
+        steam_store_url = f"https://store.steampowered.com/app/{appid}/"
+
+        header_url = None
+        game_release_kl = "Unknown"
+        try:
+            api_resp = requests.get(
+                f"https://store.steampowered.com/api/appdetails?appids={appid}&filters=basic,release_date",
+                timeout=6,
+            )
+            if api_resp.status_code == 200:
+                app_data = api_resp.json().get(appid, {}).get("data", {})
+                header_url = app_data.get("header_image")
+                raw_rel = (app_data.get("release_date") or {}).get("date", "").strip()
+                if raw_rel:
+                    for fmt in ("%d %b, %Y", "%b %d, %Y", "%d %b %Y", "%b %Y"):
+                        try:
+                            dt = datetime.strptime(raw_rel, fmt).replace(tzinfo=timezone.utc).astimezone(KL_TZ)
+                            game_release_kl = dt.strftime("%a, %b %d, %Y (GMT+8)") if "%d" in fmt else dt.strftime("%b %Y (GMT+8)")
+                            break
+                        except Exception:
+                            continue
+                    else:
+                        game_release_kl = f"{raw_rel} (GMT+8)"
+        except Exception:
+            pass
+
+        upgrades.append({
+            "source": "SUO Wannabe",
+            "appid": appid,
+            "title": name,
+            "url": SUO_BASE_URL,
+            "steam_url": steam_store_url,
+            "header": header_url,
+            "size_gb": size_gb,
+            "genre": genre_name,
+            "online_supported": "Yes" if (new_mask & 1) else "No",
+            "bypass_supported": "Yes" if (new_mask & 2) else "No",
+            "hv_supported": "Yes" if (new_mask & 4) else "No",
+            "gained_labels": gained_labels,
+            "game_release_kl": game_release_kl,
+            "time_kl": parse_pubdate_to_kl("").splitlines()[0],
+        })
+
+    return upgrades
+
+
+def create_suo_upgrade_embed(item: Dict[str, Any]):
+    """Builds a Discord Embed for an existing SUO game gaining Online, Bypass, or HV support."""
+    import discord
+    name = item["title"]
+    appid = item["appid"]
+    steam_url = item.get("steam_url") or f"https://store.steampowered.com/app/{appid}/"
+    gained_text = "\n".join(item.get("gained_labels") or [])
+
+    description = (
+        f"**Upgraded:**\n{gained_text}\n\n"
+        f"**Game Title:** [{name}]({steam_url})\n"
+        f"**Appid:** `{appid}`\n"
+        f"**Download size:** `{item.get('size_gb', 'N/A')}`\n"
+        f"**Genre:** **{item.get('genre', 'Game')}**\n"
+        f"**Online:** {item.get('online_supported', 'No')} | **Bypass:** {item.get('bypass_supported', 'No')} | **HV:** {item.get('hv_supported', 'No')}\n"
+        f"**Game Release:** {item.get('game_release_kl', 'Unknown')}\n"
+        f"**Time updated:** {item.get('time_kl', parse_pubdate_to_kl('').splitlines()[0])}"
+    )
+
+    embed = discord.Embed(
+        title=f"⚡ [SUO Status Upgrade] {name}",
+        url=steam_url,
+        description=description,
+        color=COLOR_SUO,
+    )
+    if item.get("header"):
+        embed.set_image(url=item["header"])
+    embed.add_field(
+        name="🔗 Links",
+        value=f"🛒 **[Steam Store Page]({steam_url})** • 👉 **[SUO Wannabe Catalog]({item['url']})**",
+        inline=False,
+    )
+    embed.set_footer(text="SteamUnlock Wannabe Monitor • Status Upgrade • GMT+8", icon_url=SUO_ICON)
+    return embed
+
+
 def format_suo_caption(item: Dict[str, Any]) -> str:
     """Formats a plain-text Discord caption (no embed card) for SUO Wannabe releases."""
     name = item["title"]

@@ -959,14 +959,26 @@ async def run_webhook_daemon(webhook_url: str):
                     logger.info(f"Posted SteamRIP release: {upd['title']}")
 
             # Check SteamUnlock Wannabe (https://steamunlockonennabe.click/)
+            suo_new_appids = set()
             if current_cfg.get("watch_steamunlockonennabe", True):
                 from external_monitors import create_suo_embed
                 logger.info("Checking SUO Wannabe (https://steamunlockonennabe.click/)...")
                 updates = await asyncio.to_thread(monitor.check_suo_updates)
                 suo_tid = resolve_thread_id(current_cfg, "suo_new_games")
                 for upd in updates:
+                    suo_new_appids.add(str(upd.get("appid", "")))
                     safe_webhook_send(webhook, create_suo_embed(upd), username="SUO Wannabe Monitor", thread_id=suo_tid)
                     logger.info(f"Posted SUO Wannabe release: {upd['title']}")
+
+            # Check SUO Bypass / Online / HV Status Upgrades
+            if current_cfg.get("watch_suo_status_upgrades", True):
+                from external_monitors import create_suo_upgrade_embed
+                logger.info("Checking SUO Bypass / Online / HV status upgrades...")
+                suo_upgrades = await asyncio.to_thread(monitor.check_suo_status_upgrades, suo_new_appids)
+                suo_tid = resolve_thread_id(current_cfg, "suo_new_games")
+                for upd in suo_upgrades:
+                    safe_webhook_send(webhook, create_suo_upgrade_embed(upd), username="SUO Wannabe Monitor", thread_id=suo_tid)
+                    logger.info(f"Posted SUO Status Upgrade: {upd['title']} ({', '.join(upd.get('gained_labels', []))})")
 
             # Check Steam Deals & Promotions (Prices in MYR/RM)
             if current_cfg.get("watch_steam_deals", True):

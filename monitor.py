@@ -531,6 +531,13 @@ class ForumMonitor:
         self.save_state()
         return updates
 
+    def check_suo_status_upgrades(self, newly_added_appids: Optional[set] = None) -> List[Dict[str, Any]]:
+        """Checks for existing SUO catalog games gaining Online, Bypass, or HV support."""
+        from external_monitors import check_suo_status_upgrades
+        updates = check_suo_status_upgrades(self.state, newly_added_appids=newly_added_appids)
+        self.save_state()
+        return updates
+
     def check_steam_deals(self) -> List[Dict[str, Any]]:
         """Checks for newly featured Steam deals and promotions with MYR prices."""
         from external_monitors import check_steam_deals

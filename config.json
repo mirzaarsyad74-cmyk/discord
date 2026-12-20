@@ -1,6 +1,7 @@
 {
   "watch_steamrip": true,
   "watch_steamunlockonennabe": true,
+  "watch_suo_status_upgrades": true,
   "watch_steam_deals": true,
   "watch_steam_free_games": true,
   "watch_steam_versions": true,

@@ -714,6 +714,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       <div class="card">
         <div class="card-info">
+          <div class="card-title">⚡ SUO Status Upgrades</div>
+          <div class="card-desc">Alerts when existing SUO games gain Online, Bypass, or HV support.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="watch_suo_status_upgrades">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="card">
+        <div class="card-info">
           <div class="card-title">⚔️ Reddit r/CrackWatch</div>
           <div class="card-desc">Scene releases, crack announcements, and NFO breakdowns.</div>
         </div>
@@ -907,6 +918,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       'watch_steam_app_patches',
       'watch_steam_free_weekends',
       'watch_steamunlockonennabe',
+      'watch_suo_status_upgrades',
       'watch_crackwatch_reddit',
       'watch_onlinefix',
       'watch_wemod',

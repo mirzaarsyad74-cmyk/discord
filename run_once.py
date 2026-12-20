@@ -248,15 +248,28 @@ def main():
                 logger.info(f"Posted SteamRIP [{upd.get('type')}]: {upd['title']}")
 
     # 5. SteamUnlock Wannabe Watcher (https://steamunlockonennabe.click/)
+    suo_new_appids = set()
     if config.get("watch_steamunlockonennabe", True):
         logger.info("Checking SUO Wannabe (https://steamunlockonennabe.click/)...")
         suo_updates = monitor.check_suo_updates()
         if suo_updates:
             suo_tid = resolve_tid("suo_new_games")
             for upd in suo_updates:
+                suo_new_appids.add(str(upd.get("appid", "")))
                 embed = create_suo_embed(upd)
                 safe_webhook_send(webhook, embed, username="SUO Wannabe Monitor", thread_id=suo_tid)
                 logger.info(f"Posted SUO Wannabe release: {upd['title']}")
+
+    # 5b. SUO Bypass / Online / HV Status Upgrades
+    if config.get("watch_suo_status_upgrades", True):
+        from external_monitors import create_suo_upgrade_embed
+        logger.info("Checking SUO Bypass / Online / HV status upgrades...")
+        suo_upgrades = monitor.check_suo_status_upgrades(newly_added_appids=suo_new_appids)
+        if suo_upgrades:
+            suo_tid = resolve_tid("suo_new_games")
+            for upd in suo_upgrades:
+                safe_webhook_send(webhook, create_suo_upgrade_embed(upd), username="SUO Wannabe Monitor", thread_id=suo_tid)
+                logger.info(f"Posted SUO Status Upgrade: {upd['title']}")
 
     # 6. Steam Deals & Promotions (Prices in MYR / RM)
     if config.get("watch_steam_deals", True):
