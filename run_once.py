@@ -249,13 +249,22 @@ def main():
 
     # 5. SteamUnlock Wannabe Watcher (https://steamunlockonennabe.click/)
     if config.get("watch_steamunlockonennabe", True):
+        from external_monitors import format_suo_caption, fetch_suo_poster_file
         logger.info("Checking SUO Wannabe (https://steamunlockonennabe.click/)...")
         suo_updates = monitor.check_suo_updates()
         if suo_updates:
             suo_tid = resolve_tid("suo_new_games")
             for upd in suo_updates:
-                embed = create_suo_embed(upd)
-                safe_webhook_send(webhook, embed, username="SUO Wannabe Monitor", thread_id=suo_tid)
+                caption = format_suo_caption(upd)
+                poster_file = fetch_suo_poster_file(upd)
+                safe_webhook_send(
+                    webhook,
+                    embed=None,
+                    content=caption,
+                    file=poster_file,
+                    username="SUO Wannabe Monitor",
+                    thread_id=suo_tid,
+                )
                 logger.info(f"Posted SUO Wannabe release: {upd['title']}")
 
     # 6. Steam Deals & Promotions (Prices in MYR / RM)

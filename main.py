@@ -960,12 +960,21 @@ async def run_webhook_daemon(webhook_url: str):
 
             # Check SteamUnlock Wannabe (https://steamunlockonennabe.click/)
             if current_cfg.get("watch_steamunlockonennabe", True):
-                from external_monitors import create_suo_embed
+                from external_monitors import format_suo_caption, fetch_suo_poster_file
                 logger.info("Checking SUO Wannabe (https://steamunlockonennabe.click/)...")
                 updates = await asyncio.to_thread(monitor.check_suo_updates)
                 suo_tid = resolve_thread_id(current_cfg, "suo_new_games")
                 for upd in updates:
-                    safe_webhook_send(webhook, create_suo_embed(upd), username="SUO Wannabe Monitor", thread_id=suo_tid)
+                    caption = format_suo_caption(upd)
+                    poster_file = await asyncio.to_thread(fetch_suo_poster_file, upd)
+                    safe_webhook_send(
+                        webhook,
+                        embed=None,
+                        content=caption,
+                        file=poster_file,
+                        username="SUO Wannabe Monitor",
+                        thread_id=suo_tid,
+                    )
                     logger.info(f"Posted SUO Wannabe release: {upd['title']}")
 
             # Check Steam Deals & Promotions (Prices in MYR/RM)

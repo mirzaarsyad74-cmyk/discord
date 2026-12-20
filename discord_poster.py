@@ -408,7 +408,7 @@ def parse_thread_id(raw: Optional[Any]) -> Optional[int]:
 
 def safe_webhook_send(
     webhook: Any,
-    embed: discord.Embed,
+    embed: Optional[discord.Embed] = None,
     username: str = "CS.RIN.RU Monitor",
     avatar_url: Optional[str] = None,
     file: Optional[Any] = None,
@@ -417,7 +417,8 @@ def safe_webhook_send(
     thread_id: Optional[Any] = None,
     silent: bool = False,
     max_retries: int = 3,
-    delay: float = 1.2
+    delay: float = 1.2,
+    content: Optional[str] = None
 ) -> bool:
     """
     Sends a Discord webhook with rate-limit shielding, embed size safety checks,
@@ -455,7 +456,11 @@ def safe_webhook_send(
     for attempt in range(1, max_retries + 1):
         send_file = None
         try:
-            send_kwargs: Dict[str, Any] = {"embed": embed, "username": username}
+            send_kwargs: Dict[str, Any] = {"username": username}
+            if embed is not None:
+                send_kwargs["embed"] = embed
+            if content:
+                send_kwargs["content"] = content[:2000]
             if resolved_avatar:
                 send_kwargs["avatar_url"] = resolved_avatar
             parsed_tid = parse_thread_id(thread_id)

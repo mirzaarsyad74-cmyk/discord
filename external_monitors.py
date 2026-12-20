@@ -1800,6 +1800,46 @@ def check_suo_updates(state: dict) -> List[Dict[str, Any]]:
     return list(reversed(new_items))
 
 
+def format_suo_caption(item: Dict[str, Any]) -> str:
+    """Formats a plain-text Discord caption (no embed card) for SUO Wannabe releases."""
+    name = item["title"]
+    appid = item["appid"]
+    steam_url = item.get("steam_url") or f"https://store.steampowered.com/app/{appid}/"
+    suo_url = item.get("url") or SUO_BASE_URL
+    online_val = item.get("online_supported", "No")
+    bypass_val = item.get("bypass_supported", "No")
+    game_rel = item.get("game_release_kl", "Unknown")
+    time_added = item.get("time_kl", parse_pubdate_to_kl(""))
+
+    return (
+        f"🔓 **[SUO Wannabe] {name}**\n"
+        f"**Game Title:** {name}\n"
+        f"**Appid:** `{appid}`\n"
+        f"**Download size:** `{item.get('size_gb', 'N/A')}`\n"
+        f"**Genre:** {item.get('genre', 'Game')}\n"
+        f"**Online:** {online_val} | **Bypass:** {bypass_val}\n"
+        f"**Game Release:** {game_rel}\n"
+        f"**Time added:** {time_added}\n"
+        f"🔗 Steam: <{steam_url}> • SUO: <{suo_url}>"
+    )
+
+
+def fetch_suo_poster_file(item: Dict[str, Any]):
+    """Downloads the SUO game poster image into a discord.File for image+caption posting."""
+    import io
+    import discord
+    poster_url = item.get("poster") or item.get("header")
+    if not poster_url:
+        return None
+    try:
+        res = requests.get(poster_url, timeout=8)
+        if res.status_code == 200 and res.content:
+            return discord.File(io.BytesIO(res.content), filename=f"{item['appid']}_poster.jpg")
+    except Exception:
+        pass
+    return None
+
+
 def create_suo_embed(item: Dict[str, Any]):
     """Builds a Discord Embed for a new SteamUnlock Wannabe game release with vertical game poster."""
     import discord
