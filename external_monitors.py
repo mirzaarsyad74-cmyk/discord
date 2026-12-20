@@ -1760,18 +1760,42 @@ def check_suo_updates(state: dict) -> List[Dict[str, Any]]:
         except Exception:
             pass
 
-        # Prefer vertical 600x900 Steam library poster
-        for candidate in (
-            f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_600x900_2x.jpg",
-            f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_600x900.jpg",
-        ):
-            try:
-                head_res = requests.head(candidate, timeout=3, allow_redirects=True)
-                if head_res.status_code == 200:
-                    poster_url = candidate
-                    break
-            except Exception:
-                continue
+        # Prefer vertical Steam library_capsule_2x / library_capsule via IStoreBrowseService
+        try:
+            browse_res = requests.get(
+                "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/",
+                params={
+                    "input_json": json.dumps({
+                        "ids": [{"appid": int(appid)}],
+                        "context": {"country_code": "MY"},
+                        "data_request": {"include_assets": True},
+                    })
+                },
+                timeout=5,
+            )
+            if browse_res.status_code == 200:
+                store_items = browse_res.json().get("response", {}).get("store_items") or []
+                if store_items:
+                    assets = store_items[0].get("assets") or {}
+                    fmt = assets.get("asset_url_format") or f"steam/apps/{appid}/${{FILENAME}}"
+                    rel_file = assets.get("library_capsule_2x") or assets.get("library_capsule")
+                    if rel_file:
+                        poster_url = "https://shared.fastly.steamstatic.com/store_item_assets/" + fmt.replace("${FILENAME}", rel_file)
+        except Exception:
+            pass
+
+        if not poster_url:
+            for candidate in (
+                f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_600x900_2x.jpg",
+                f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_600x900.jpg",
+            ):
+                try:
+                    head_res = requests.head(candidate, timeout=3, allow_redirects=True)
+                    if head_res.status_code == 200:
+                        poster_url = candidate
+                        break
+                except Exception:
+                    continue
 
         # Format added time to GMT+8
         time_kl = parse_pubdate_to_kl(added_on)
