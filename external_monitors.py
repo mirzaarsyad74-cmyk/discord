@@ -1797,8 +1797,8 @@ def check_suo_updates(state: dict) -> List[Dict[str, Any]]:
                 except Exception:
                     continue
 
-        # Format added time to GMT+8
-        time_kl = parse_pubdate_to_kl(added_on)
+        # Format added time to GMT+8 (single line, no Original UTC line)
+        time_kl = parse_pubdate_to_kl(added_on).splitlines()[0]
 
         new_items.append({
             "source": "SUO Wannabe",
