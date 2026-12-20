@@ -1734,18 +1734,44 @@ def check_suo_updates(state: dict) -> List[Dict[str, Any]]:
         bypass_supp = g.get("bypass_supported") or "No"
         steam_store_url = f"https://store.steampowered.com/app/{appid}/"
 
-        # Fetch real header image URL from Steam API (handles hash-path CDN URLs for new games)
+        # Fetch real poster, header, and release date from Steam API
         header_url = None
+        poster_url = None
+        game_release_kl = "Unknown"
         try:
             api_resp = requests.get(
-                f"https://store.steampowered.com/api/appdetails?appids={appid}&filters=basic",
+                f"https://store.steampowered.com/api/appdetails?appids={appid}&filters=basic,release_date",
                 timeout=6
             )
             if api_resp.status_code == 200:
                 app_data = api_resp.json().get(appid, {}).get("data", {})
                 header_url = app_data.get("header_image")
+                raw_rel = (app_data.get("release_date") or {}).get("date", "").strip()
+                if raw_rel:
+                    parsed_rel = None
+                    for fmt in ("%d %b, %Y", "%b %d, %Y", "%d %b %Y", "%b %Y"):
+                        try:
+                            dt = datetime.strptime(raw_rel, fmt).replace(tzinfo=timezone.utc).astimezone(KL_TZ)
+                            parsed_rel = dt.strftime("%a, %b %d, %Y (GMT+8)") if "%d" in fmt else dt.strftime("%b %Y (GMT+8)")
+                            break
+                        except Exception:
+                            continue
+                    game_release_kl = parsed_rel or f"{raw_rel} (GMT+8)"
         except Exception:
             pass
+
+        # Prefer vertical 600x900 Steam library poster
+        for candidate in (
+            f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_600x900_2x.jpg",
+            f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/library_600x900.jpg",
+        ):
+            try:
+                head_res = requests.head(candidate, timeout=3, allow_redirects=True)
+                if head_res.status_code == 200:
+                    poster_url = candidate
+                    break
+            except Exception:
+                continue
 
         # Format added time to GMT+8
         time_kl = parse_pubdate_to_kl(added_on)
@@ -1756,11 +1782,13 @@ def check_suo_updates(state: dict) -> List[Dict[str, Any]]:
             "title": name,
             "url": SUO_BASE_URL,
             "steam_url": steam_store_url,
-            "header": header_url,  # Real URL from Steam API, or None
+            "poster": poster_url or header_url,
+            "header": header_url,
             "size_gb": size_gb,
             "genre": genre_name,
             "online_supported": online_supp,
             "bypass_supported": bypass_supp,
+            "game_release_kl": game_release_kl,
             "time_kl": time_kl
         })
         seen_appids.add(appid)
@@ -1773,38 +1801,41 @@ def check_suo_updates(state: dict) -> List[Dict[str, Any]]:
 
 
 def create_suo_embed(item: Dict[str, Any]):
-    """Builds a Discord Embed for a new SteamUnlock Wannabe game release.
-    Embed URL points to Steam Store so Discord renders a web preview (webview).
-    Image uses Steam's header JPG (460x215) which is the most reliably available asset.
-    """
+    """Builds a Discord Embed for a new SteamUnlock Wannabe game release with vertical game poster."""
     import discord
     name = item["title"]
     appid = item["appid"]
-
     steam_url = item.get("steam_url") or f"https://store.steampowered.com/app/{appid}/"
+
+    online_val = item.get("online_supported", "No")
+    bypass_val = item.get("bypass_supported", "No")
+    game_rel = item.get("game_release_kl", "Unknown")
+    time_added = item.get("time_kl", parse_pubdate_to_kl(""))
+
+    description = (
+        f"**Game Title:** [{name}]({steam_url})\n"
+        f"**Appid:** `{appid}`\n"
+        f"**Download size:** `{item.get('size_gb', 'N/A')}`\n"
+        f"**Genre:** **{item.get('genre', 'Game')}**\n"
+        f"**Online:** {online_val} | **Bypass:** {bypass_val}\n"
+        f"**Game Release:** {game_rel}\n"
+        f"**Time added:** {time_added}"
+    )
 
     embed = discord.Embed(
         title=f"🔓 [SUO Wannabe] {name}",
-        # URL = Steam Store page → Discord will render store page web preview on click
         url=steam_url,
+        description=description,
         color=COLOR_SUO
     )
 
-    # Use the real header URL from Steam appdetails API (if available)
-    header_url = item.get("header")
-    if header_url:
-        embed.set_image(url=header_url)
+    poster_url = item.get("poster") or item.get("header")
+    if poster_url:
+        embed.set_image(url=poster_url)
 
-    embed.add_field(name="🎮 Game Title", value=f"**[{name}]({steam_url})**", inline=False)
-    embed.add_field(name="🆔 Steam AppID", value=f"`{appid}`", inline=True)
-    embed.add_field(name="📦 Download Size", value=f"`{item.get('size_gb', 'N/A')}`", inline=True)
-    embed.add_field(name="🏷️ Primary Genre", value=f"**{item.get('genre', 'Game')}**", inline=True)
-    embed.add_field(name="🌐 Online Play", value=f"**{item.get('online_supported', 'No')}**", inline=True)
-    embed.add_field(name="⚡ Bypass Support", value=f"**{item.get('bypass_supported', 'No')}**", inline=True)
-    embed.add_field(name="🕒 Added Time (GMT+8)", value=item.get("time_kl", parse_pubdate_to_kl("")), inline=False)
     embed.add_field(
         name="🔗 Links",
-        value=f"🛒 **[Steam Store Page]({steam_url})**\n👉 **[SUO Wannabe Catalog]({item['url']})**",
+        value=f"🛒 **[Steam Store Page]({steam_url})** • 👉 **[SUO Wannabe Catalog]({item['url']})**",
         inline=False
     )
     embed.set_footer(text="SteamUnlock Wannabe Monitor • Steam Akamai CDN • GMT+8", icon_url=SUO_ICON)
